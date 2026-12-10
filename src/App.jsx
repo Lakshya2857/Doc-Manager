@@ -1,0 +1,468 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ArrowLeft,
+  Download,
+  FileText,
+  Moon,
+  Plus,
+  Search,
+  Sun,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  addPerson,
+  deleteDocument,
+  deletePerson,
+  getPeople,
+  getPersonDetails,
+  searchAllDocuments,
+  uploadDocument,
+} from './api';
+import LoadingScreen from './components/LoadingScreen';
+import AddPersonModal from './components/AddPersonModal';
+import UploadDocModal from './components/UploadDocModal';
+import PreviewModal from './components/PreviewModal';
+
+const COLUMNS = [
+  { key: 'aadhar', label: 'Aadhar Card' },
+  { key: 'pan', label: 'PAN Card' },
+  { key: 'other', label: 'Other Documents' },
+];
+
+export default function App() {
+  const [loadingDone, setLoadingDone] = useState(false);
+  const [dark, setDark] = useState(() => localStorage.getItem('doc_theme') === 'dark');
+
+  const [people, setPeople] = useState([]);
+  const [homeSearch, setHomeSearch] = useState('');
+  const [homeDocResults, setHomeDocResults] = useState([]);
+  const [showAddPerson, setShowAddPerson] = useState(false);
+
+  const [selectedPerson, setSelectedPerson] = useState(null);
+  const [documents, setDocuments] = useState([]);
+  const [docSearch, setDocSearch] = useState('');
+  const [uploadCategory, setUploadCategory] = useState(null);
+  const [previewDoc, setPreviewDoc] = useState(null);
+
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    localStorage.setItem('doc_theme', dark ? 'dark' : 'light');
+  }, [dark]);
+
+  const loadPeople = useCallback(async () => {
+    try {
+      const list = await getPeople();
+      setPeople(list);
+      setError('');
+    } catch (err) {
+      setError(err.message || 'Unable to load people');
+    }
+  }, []);
+
+  useEffect(() => {
+    loadPeople();
+  }, [loadPeople]);
+
+  useEffect(() => {
+    const q = homeSearch.trim();
+    if (!q || selectedPerson) {
+      setHomeDocResults([]);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      try {
+        const docs = await searchAllDocuments(q);
+        setHomeDocResults(docs);
+      } catch {
+        setHomeDocResults([]);
+      }
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [homeSearch, selectedPerson]);
+
+  const openPerson = async (person) => {
+    setBusy(true);
+    setError('');
+    try {
+      const data = await getPersonDetails(person._id);
+      setSelectedPerson(data.person);
+      setDocuments(data.documents);
+      setDocSearch('');
+    } catch (err) {
+      setError(err.message || 'Unable to open person');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAddPerson = async (name) => {
+    const created = await addPerson(name);
+    setPeople((prev) => [created, ...prev]);
+  };
+
+  const handleDeletePerson = async (person) => {
+    if (!window.confirm(`Delete "${person.name}" and all their documents?`)) return;
+    try {
+      await deletePerson(person._id);
+      setPeople((prev) => prev.filter((p) => p._id !== person._id));
+      if (selectedPerson?._id === person._id) {
+        setSelectedPerson(null);
+        setDocuments([]);
+      }
+    } catch (err) {
+      setError(err.message || 'Delete failed');
+    }
+  };
+
+  const handleUploadDoc = async ({ file, category, title }) => {
+    if (!selectedPerson) return;
+    const created = await uploadDocument(selectedPerson._id, {
+      file,
+      category,
+      title,
+    });
+    setDocuments((prev) => [created, ...prev]);
+  };
+
+  const handleDeleteDoc = async (doc) => {
+    if (!window.confirm(`Delete "${doc.title}"?`)) return;
+    try {
+      await deleteDocument(doc._id);
+      setDocuments((prev) => prev.filter((d) => d._id !== doc._id));
+      setHomeDocResults((prev) => prev.filter((d) => d._id !== doc._id));
+      if (previewDoc?._id === doc._id) {
+        setPreviewDoc(null);
+      }
+    } catch (err) {
+      setError(err.message || 'Could not delete document');
+    }
+  };
+
+  const filteredPeople = useMemo(() => {
+    const q = homeSearch.trim().toLowerCase();
+    if (!q) return people;
+    return people.filter((p) => p.name.toLowerCase().includes(q));
+  }, [people, homeSearch]);
+
+  const filteredDocs = useMemo(() => {
+    const q = docSearch.trim().toLowerCase();
+    if (!q) return documents;
+    return documents.filter(
+      (d) =>
+        d.title.toLowerCase().includes(q) ||
+        d.originalName?.toLowerCase().includes(q) ||
+        d.category.toLowerCase().includes(q)
+    );
+  }, [documents, docSearch]);
+
+  const handleLoadingDone = useCallback(() => {
+    setLoadingDone(true);
+  }, []);
+
+  return (
+    <>
+      {!loadingDone && <LoadingScreen onDone={handleLoadingDone} />}
+
+      <div className="app-shell">
+        <header className="topbar">
+          <div className="topbar-inner">
+            <button
+              type="button"
+              className="brand-btn"
+              onClick={() => {
+                setSelectedPerson(null);
+                setDocuments([]);
+                setDocSearch('');
+              }}
+            >
+              <span className="brand-dot" />
+              <span>Doc Manager</span>
+            </button>
+
+            <button
+              type="button"
+              className="theme-toggle"
+              onClick={() => setDark((prev) => !prev)}
+              aria-label="Toggle night mode"
+            >
+              {dark ? <Sun size={17} /> : <Moon size={17} />}
+              <span>{dark ? 'Light' : 'Night'}</span>
+            </button>
+          </div>
+        </header>
+
+        <main className="main-container">
+          {error && <div className="error-banner">{error}</div>}
+
+          {!selectedPerson ? (
+            <>
+              <div className="controls-row">
+                <div className="search-box">
+                  <Search size={18} className="search-icon" />
+                  <input
+                    type="text"
+                    className="search-input"
+                    placeholder="Search person or document..."
+                    value={homeSearch}
+                    onChange={(e) => setHomeSearch(e.target.value)}
+                  />
+                  {homeSearch && (
+                    <button
+                      type="button"
+                      className="clear-search-btn"
+                      onClick={() => setHomeSearch('')}
+                      aria-label="Clear search"
+                    >
+                      <X size={16} />
+                    </button>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={() => setShowAddPerson(true)}
+                >
+                  <Plus size={19} />
+                  <span>Add Person</span>
+                </button>
+              </div>
+
+              {filteredPeople.length > 0 ? (
+                <div className="people-grid">
+                  {filteredPeople.map((person) => (
+                    <div key={person._id} className="person-card">
+                      <button
+                        type="button"
+                        className="person-open-btn"
+                        onClick={() => openPerson(person)}
+                        disabled={busy}
+                      >
+                        <span className="person-avatar">
+                          {person.name.charAt(0).toUpperCase()}
+                        </span>
+                        <span className="person-name">{person.name}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        className="icon-btn danger"
+                        onClick={() => handleDeletePerson(person)}
+                        title="Delete person"
+                        aria-label={`Delete ${person.name}`}
+                      >
+                        <Trash2 size={17} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                !homeSearch && (
+                  <div className="empty-state">
+                    Click <strong>+ Add Person</strong> to get started.
+                  </div>
+                )
+              )}
+
+              {homeSearch.trim() && (
+                <>
+                  {filteredPeople.length === 0 && homeDocResults.length === 0 && (
+                    <div className="empty-state">No matching person or document.</div>
+                  )}
+
+                  {homeDocResults.length > 0 && (
+                    <>
+                      <div className="search-section-label">Documents</div>
+                      <div className="search-doc-list">
+                        {homeDocResults.map((doc) => {
+                          const fileSrc = doc.fileUrl || `/api/documents/${doc._id}/file`;
+                          const downloadHref = fileSrc.startsWith('http')
+                            ? fileSrc
+                            : `${fileSrc}?download=1`;
+                          return (
+                            <div key={doc._id} className="doc-item">
+                              <button
+                                type="button"
+                                className="doc-open-btn"
+                                onClick={() => setPreviewDoc(doc)}
+                              >
+                                <FileText size={18} color="#51afe3" />
+                                <div style={{ minWidth: 0 }}>
+                                  <div className="doc-title">{doc.title}</div>
+                                  <div className="search-doc-meta">
+                                    {doc.personId?.name || 'Unknown'}
+                                  </div>
+                                </div>
+                              </button>
+                              <div className="doc-actions">
+                                <a
+                                  href={downloadHref}
+                                  download={doc.originalName || doc.title}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="icon-btn"
+                                  title="Download"
+                                >
+                                  <Download size={16} />
+                                </a>
+                                <button
+                                  type="button"
+                                  className="icon-btn danger"
+                                  onClick={() => handleDeleteDoc(doc)}
+                                  title="Delete"
+                                >
+                                  <Trash2 size={16} />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </>
+                  )}
+                </>
+              )}
+            </>
+          ) : (
+            <>
+              <div className="person-header">
+                <button
+                  type="button"
+                  className="back-btn"
+                  onClick={() => {
+                    setSelectedPerson(null);
+                    setDocuments([]);
+                    setDocSearch('');
+                  }}
+                >
+                  <ArrowLeft size={17} />
+                  <span>Back</span>
+                </button>
+
+                <h1 className="person-title">{selectedPerson.name}</h1>
+              </div>
+
+              <div className="controls-row">
+                <div className="search-box">
+                  <Search size={18} className="search-icon" />
+                  <input
+                    type="text"
+                    className="search-input"
+                    placeholder="Search document..."
+                    value={docSearch}
+                    onChange={(e) => setDocSearch(e.target.value)}
+                  />
+                  {docSearch && (
+                    <button
+                      type="button"
+                      className="clear-search-btn"
+                      onClick={() => setDocSearch('')}
+                      aria-label="Clear search"
+                    >
+                      <X size={16} />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="columns-grid">
+                {COLUMNS.map((col) => {
+                  const colDocs = filteredDocs.filter((d) => d.category === col.key);
+                  return (
+                    <section key={col.key} className="doc-column">
+                      <div className="doc-column-header">
+                        <h2 className="doc-column-title">{col.label}</h2>
+                        <button
+                          type="button"
+                          className="col-add-btn"
+                          onClick={() => setUploadCategory(col.key)}
+                        >
+                          <Plus size={15} />
+                          <span>Add</span>
+                        </button>
+                      </div>
+
+                      {colDocs.length > 0 ? (
+                        <div className="doc-list">
+                          {colDocs.map((doc) => {
+                            const fileSrc = doc.fileUrl || `/api/documents/${doc._id}/file`;
+                            const downloadHref = fileSrc.startsWith('http')
+                              ? fileSrc
+                              : `${fileSrc}?download=1`;
+                            return (
+                              <div key={doc._id} className="doc-item">
+                                <button
+                                  type="button"
+                                  className="doc-open-btn"
+                                  onClick={() => setPreviewDoc(doc)}
+                                >
+                                  <FileText size={18} color="#51afe3" />
+                                  <span className="doc-title">{doc.title}</span>
+                                </button>
+                                <div className="doc-actions">
+                                  <a
+                                    href={downloadHref}
+                                    download={doc.originalName || doc.title}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="icon-btn"
+                                    title="Download"
+                                    aria-label={`Download ${doc.title}`}
+                                  >
+                                    <Download size={16} />
+                                  </a>
+                                  <button
+                                    type="button"
+                                    className="icon-btn danger"
+                                    onClick={() => handleDeleteDoc(doc)}
+                                    title="Delete"
+                                    aria-label={`Delete ${doc.title}`}
+                                  >
+                                    <Trash2 size={16} />
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <div className="column-empty">No documents</div>
+                      )}
+                    </section>
+                  );
+                })}
+              </div>
+            </>
+          )}
+        </main>
+      </div>
+
+      {showAddPerson && (
+        <AddPersonModal
+          onClose={() => setShowAddPerson(false)}
+          onAdd={handleAddPerson}
+        />
+      )}
+
+      {uploadCategory && (
+        <UploadDocModal
+          category={uploadCategory}
+          onClose={() => setUploadCategory(null)}
+          onUpload={handleUploadDoc}
+        />
+      )}
+
+      {previewDoc && (
+        <PreviewModal
+          doc={previewDoc}
+          onClose={() => setPreviewDoc(null)}
+          onDelete={handleDeleteDoc}
+        />
+      )}
+    </>
+  );
+}
