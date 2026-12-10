@@ -234,6 +234,18 @@ export default function App() {
     persistActivePersonId('');
   };
 
+  const handleRestartFromStart = () => {
+    goHome();
+    setHomeSearch('');
+    setHomeDocResults([]);
+    setPreviewDoc(null);
+    setShowAddPerson(false);
+    setShowAddDocSection(false);
+    setUploadCategory(null);
+    setRenameTarget(null);
+    setLoadingDone(false);
+  };
+
   const handleAddPerson = async (name) => {
     const created = await addPerson(name);
     setPeople((prev) => [created, ...prev]);
@@ -431,7 +443,7 @@ export default function App() {
       <div className="app-shell">
         <header className="topbar">
           <div className="topbar-inner">
-            <button type="button" className="brand-btn" onClick={goHome}>
+            <button type="button" className="brand-btn" onClick={handleRestartFromStart}>
               <span className="brand-dot" />
               <span>Doc Manager</span>
             </button>
