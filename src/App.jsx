@@ -4,6 +4,7 @@ import {
   Download,
   FileText,
   Moon,
+  Pencil,
   Plus,
   Search,
   Sun,
@@ -18,6 +19,9 @@ import {
   deletePersonSection,
   getPeople,
   getPersonDetails,
+  renameDocument,
+  renamePerson,
+  renamePersonSection,
   searchAllDocuments,
   uploadDocument,
 } from './api';
@@ -26,6 +30,9 @@ import AddPersonModal from './components/AddPersonModal';
 import AddDocumentSectionModal from './components/AddDocumentSectionModal';
 import UploadDocModal from './components/UploadDocModal';
 import PreviewModal from './components/PreviewModal';
+import RenameModal from './components/RenameModal';
+
+const THEME_KEY = 'doc_theme_v2';
 
 function normalizeCategory(cat) {
   if (!cat || cat.toLowerCase() === 'aadhar') return 'Aadhar Card';
@@ -35,7 +42,7 @@ function normalizeCategory(cat) {
 export default function App() {
   const [loadingDone, setLoadingDone] = useState(false);
   const [dark, setDark] = useState(
-    () => localStorage.getItem('doc_theme') !== 'light'
+    () => localStorage.getItem(THEME_KEY) !== 'light'
   );
 
   const [people, setPeople] = useState([]);
@@ -49,14 +56,22 @@ export default function App() {
   const [showAddDocSection, setShowAddDocSection] = useState(false);
   const [uploadCategory, setUploadCategory] = useState(null);
   const [previewDoc, setPreviewDoc] = useState(null);
+  const [renameTarget, setRenameTarget] = useState(null);
 
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
-    localStorage.setItem('doc_theme', dark ? 'dark' : 'light');
   }, [dark]);
+
+  const toggleTheme = () => {
+    setDark((prev) => {
+      const next = !prev;
+      localStorage.setItem(THEME_KEY, next ? 'dark' : 'light');
+      return next;
+    });
+  };
 
   const loadPeople = useCallback(async () => {
     try {
@@ -192,6 +207,45 @@ export default function App() {
     }
   };
 
+  const handleRenameSubmit = async (newName) => {
+    if (!renameTarget) return;
+    if (renameTarget.type === 'person') {
+      const updated = await renamePerson(renameTarget.person._id, newName);
+      setPeople((prev) =>
+        prev.map((p) => (p._id === updated._id ? { ...p, name: updated.name } : p))
+      );
+      if (selectedPerson?._id === updated._id) {
+        setSelectedPerson((prev) => ({ ...prev, name: updated.name }));
+      }
+      return;
+    }
+    if (renameTarget.type === 'section' && selectedPerson) {
+      const oldName = renameTarget.sectionName;
+      const res = await renamePersonSection(selectedPerson._id, oldName, newName);
+      setSelectedPerson(res.person);
+      setDocuments((prev) =>
+        prev.map((d) =>
+          normalizeCategory(d.category).toLowerCase() === oldName.toLowerCase()
+            ? { ...d, category: newName }
+            : d
+        )
+      );
+      return;
+    }
+    if (renameTarget.type === 'doc') {
+      const updated = await renameDocument(renameTarget.doc._id, newName);
+      setDocuments((prev) =>
+        prev.map((d) => (d._id === updated._id ? { ...d, title: updated.title } : d))
+      );
+      setHomeDocResults((prev) =>
+        prev.map((d) => (d._id === updated._id ? { ...d, title: updated.title } : d))
+      );
+      if (previewDoc?._id === updated._id) {
+        setPreviewDoc((prev) => ({ ...prev, title: updated.title }));
+      }
+    }
+  };
+
   const filteredPeople = useMemo(() => {
     const q = homeSearch.trim().toLowerCase();
     if (!q) return people;
@@ -260,7 +314,7 @@ export default function App() {
             <button
               type="button"
               className="theme-toggle"
-              onClick={() => setDark((prev) => !prev)}
+              onClick={toggleTheme}
               aria-label="Toggle night mode"
             >
               <span className="theme-icon-wrap">
@@ -328,15 +382,26 @@ export default function App() {
                         <span className="person-name">{person.name}</span>
                       </button>
 
-                      <button
-                        type="button"
-                        className="icon-btn danger"
-                        onClick={() => handleDeletePerson(person)}
-                        title="Delete person"
-                        aria-label={`Delete ${person.name}`}
-                      >
-                        <Trash2 size={17} />
-                      </button>
+                      <div className="doc-actions">
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          onClick={() => setRenameTarget({ type: 'person', person })}
+                          title="Rename person"
+                          aria-label={`Rename ${person.name}`}
+                        >
+                          <Pencil size={16} />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn danger"
+                          onClick={() => handleDeletePerson(person)}
+                          title="Delete person"
+                          aria-label={`Delete ${person.name}`}
+                        >
+                          <Trash2 size={17} />
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -379,6 +444,15 @@ export default function App() {
                                 </div>
                               </button>
                               <div className="doc-actions">
+                                <button
+                                  type="button"
+                                  className="icon-btn"
+                                  onClick={() => setRenameTarget({ type: 'doc', doc })}
+                                  title="Rename"
+                                  aria-label={`Rename ${doc.title}`}
+                                >
+                                  <Pencil size={15} />
+                                </button>
                                 <a
                                   href={downloadHref}
                                   download={doc.originalName || doc.title}
@@ -483,6 +557,17 @@ export default function App() {
                             <Plus size={15} />
                             <span>Add</span>
                           </button>
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            onClick={() =>
+                              setRenameTarget({ type: 'section', sectionName })
+                            }
+                            title={`Rename ${sectionName}`}
+                            aria-label={`Rename ${sectionName}`}
+                          >
+                            <Pencil size={15} />
+                          </button>
                           {!isAadhar && (
                             <button
                               type="button"
@@ -519,6 +604,15 @@ export default function App() {
                                   <span className="doc-title">{doc.title}</span>
                                 </button>
                                 <div className="doc-actions">
+                                  <button
+                                    type="button"
+                                    className="icon-btn"
+                                    onClick={() => setRenameTarget({ type: 'doc', doc })}
+                                    title="Rename"
+                                    aria-label={`Rename ${doc.title}`}
+                                  >
+                                    <Pencil size={15} />
+                                  </button>
                                   <a
                                     href={downloadHref}
                                     download={doc.originalName || doc.title}
@@ -583,6 +677,34 @@ export default function App() {
           doc={previewDoc}
           onClose={() => setPreviewDoc(null)}
           onDelete={handleDeleteDoc}
+        />
+      )}
+
+      {renameTarget && (
+        <RenameModal
+          title={
+            renameTarget.type === 'person'
+              ? 'Rename Person'
+              : renameTarget.type === 'section'
+              ? 'Rename Field'
+              : 'Rename Document'
+          }
+          label={
+            renameTarget.type === 'person'
+              ? 'Person Name'
+              : renameTarget.type === 'section'
+              ? 'Field Name'
+              : 'Document Name'
+          }
+          initialValue={
+            renameTarget.type === 'person'
+              ? renameTarget.person.name
+              : renameTarget.type === 'section'
+              ? renameTarget.sectionName
+              : renameTarget.doc.title
+          }
+          onClose={() => setRenameTarget(null)}
+          onSave={handleRenameSubmit}
         />
       )}
     </>

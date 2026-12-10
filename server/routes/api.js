@@ -80,6 +80,30 @@ router.get('/people/:id', async (req, res, next) => {
   }
 });
 
+// Rename a person
+router.patch('/people/:id', async (req, res, next) => {
+  try {
+    if (!isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid person ID' });
+    }
+    const name = (req.body.name || '').trim();
+    if (!name) {
+      return res.status(400).json({ error: 'Name is required' });
+    }
+    const person = await Person.findByIdAndUpdate(
+      req.params.id,
+      { name },
+      { new: true, runValidators: true }
+    ).lean();
+    if (!person) {
+      return res.status(404).json({ error: 'Person not found' });
+    }
+    res.json(person);
+  } catch (err) {
+    next(err);
+  }
+});
+
 // Delete a person and all their documents
 router.delete('/people/:id', async (req, res, next) => {
   try {
@@ -150,6 +174,55 @@ router.post('/people/:id/sections', async (req, res, next) => {
       await person.save();
     }
     res.json(person);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Rename a document section/field and move its documents
+router.patch('/people/:id/sections', async (req, res, next) => {
+  try {
+    if (!isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid person ID' });
+    }
+    const oldName = (req.body.oldName || '').trim();
+    const newName = (req.body.newName || '').trim();
+    if (!oldName || !newName) {
+      return res.status(400).json({ error: 'Both old and new names are required' });
+    }
+    const person = await Person.findById(req.params.id);
+    if (!person) {
+      return res.status(404).json({ error: 'Person not found' });
+    }
+    if (!Array.isArray(person.sections) || person.sections.length === 0) {
+      person.sections = ['Aadhar Card'];
+    }
+    const duplicate = person.sections.some(
+      (s) =>
+        s.toLowerCase() === newName.toLowerCase() &&
+        s.toLowerCase() !== oldName.toLowerCase()
+    );
+    if (duplicate) {
+      return res.status(400).json({ error: 'A field with that name already exists' });
+    }
+    const idx = person.sections.findIndex(
+      (s) => s.toLowerCase() === oldName.toLowerCase()
+    );
+    if (idx === -1) {
+      person.sections.push(newName);
+    } else {
+      person.sections[idx] = newName;
+    }
+    await person.save();
+
+    await Document.updateMany(
+      {
+        personId: person._id,
+        category: new RegExp(`^${escapeRegex(oldName)}$`, 'i'),
+      },
+      { $set: { category: newName } }
+    );
+    res.json({ person });
   } catch (err) {
     next(err);
   }
@@ -280,6 +353,30 @@ router.get('/documents/:docId/file', async (req, res, next) => {
     }
 
     return res.status(404).json({ error: 'File content not available' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Rename a document
+router.patch('/documents/:docId', async (req, res, next) => {
+  try {
+    if (!isValidObjectId(req.params.docId)) {
+      return res.status(400).json({ error: 'Invalid document ID' });
+    }
+    const title = (req.body.title || '').trim();
+    if (!title) {
+      return res.status(400).json({ error: 'Document title is required' });
+    }
+    const doc = await Document.findByIdAndUpdate(
+      req.params.docId,
+      { title },
+      { new: true, runValidators: true }
+    ).lean();
+    if (!doc) {
+      return res.status(404).json({ error: 'Document not found' });
+    }
+    res.json(doc);
   } catch (err) {
     next(err);
   }

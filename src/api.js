@@ -30,6 +30,14 @@ export function deletePerson(id) {
   return request(`/people/${id}`, { method: 'DELETE' });
 }
 
+export function renamePerson(id, name) {
+  return request(`/people/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name }),
+  });
+}
+
 export function addPersonSection(personId, name) {
   return request(`/people/${personId}/sections`, {
     method: 'POST',
@@ -45,6 +53,14 @@ export function deletePersonSection(personId, name) {
   );
 }
 
+export function renamePersonSection(personId, oldName, newName) {
+  return request(`/people/${personId}/sections`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ oldName, newName }),
+  });
+}
+
 export function uploadDocument(personId, { file, category, title }) {
   const formData = new FormData();
   formData.append('file', file);
@@ -58,6 +74,14 @@ export function uploadDocument(personId, { file, category, title }) {
 
 export function deleteDocument(docId) {
   return request(`/documents/${docId}`, { method: 'DELETE' });
+}
+
+export function renameDocument(docId, title) {
+  return request(`/documents/${docId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title }),
+  });
 }
 
 export function searchAllDocuments(q) {
