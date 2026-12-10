@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  ChevronDown,
   Download,
   FileText,
   Lock,
+  LogOut,
   Moon,
   Pencil,
   Plus,
@@ -28,6 +30,7 @@ import {
   setAuthToken,
   uploadDocument,
 } from './api';
+import { compressImageIfNeeded } from './utils/compressImage';
 import LoadingScreen from './components/LoadingScreen';
 import AuthScreen from './components/AuthScreen';
 import AddPersonModal from './components/AddPersonModal';
@@ -38,14 +41,50 @@ import RenameModal from './components/RenameModal';
 
 const THEME_KEY = 'doc_theme_v2';
 const SAVED_EMAIL_KEY = 'doc_saved_email';
+const SESSION_USER_KEY = 'doc_session_user';
+const SESSION_INTRO_KEY = 'doc_intro_seen';
+const SESSION_PERSON_KEY = 'doc_active_person_id';
 
 function normalizeCategory(cat) {
   if (!cat || cat.toLowerCase() === 'aadhar') return 'Aadhar Card';
   return cat;
 }
 
+function readInitialUser() {
+  try {
+    const token = sessionStorage.getItem('doc_session_token');
+    const raw = sessionStorage.getItem(SESSION_USER_KEY);
+    if (!token || !raw) return null;
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+function readInitialPersonId() {
+  const hashMatch = window.location.hash.match(/^#person=([a-f0-9]+)$/i);
+  if (hashMatch) return hashMatch[1];
+  return sessionStorage.getItem(SESSION_PERSON_KEY) || '';
+}
+
+function persistActivePersonId(id) {
+  if (id) {
+    sessionStorage.setItem(SESSION_PERSON_KEY, id);
+    if (window.location.hash !== `#person=${id}`) {
+      window.history.replaceState(null, '', `#person=${id}`);
+    }
+  } else {
+    sessionStorage.removeItem(SESSION_PERSON_KEY);
+    if (window.location.hash) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+  }
+}
+
 export default function App() {
-  const [loadingDone, setLoadingDone] = useState(false);
+  const [loadingDone, setLoadingDone] = useState(
+    () => sessionStorage.getItem(SESSION_INTRO_KEY) === '1'
+  );
   const [dark, setDark] = useState(
     () => localStorage.getItem(THEME_KEY) !== 'light'
   );
@@ -53,7 +92,7 @@ export default function App() {
   const [savedEmail, setSavedEmail] = useState(
     () => localStorage.getItem(SAVED_EMAIL_KEY) || ''
   );
-  const [user, setUser] = useState(null);
+  const [user, setUser] = useState(readInitialUser);
 
   const [people, setPeople] = useState([]);
   const [homeSearch, setHomeSearch] = useState('');
@@ -63,6 +102,7 @@ export default function App() {
   const [selectedPerson, setSelectedPerson] = useState(null);
   const [documents, setDocuments] = useState([]);
   const [docSearch, setDocSearch] = useState('');
+  const [collapsedSections, setCollapsedSections] = useState({});
   const [showAddDocSection, setShowAddDocSection] = useState(false);
   const [uploadCategory, setUploadCategory] = useState(null);
   const [previewDoc, setPreviewDoc] = useState(null);
@@ -83,8 +123,9 @@ export default function App() {
     });
   };
 
-  const handleLock = () => {
+  const clearActiveSession = () => {
     setAuthToken('');
+    sessionStorage.removeItem(SESSION_USER_KEY);
     setUser(null);
     setPeople([]);
     setSelectedPerson(null);
@@ -94,8 +135,20 @@ export default function App() {
     setPreviewDoc(null);
   };
 
+  const handleLock = () => {
+    clearActiveSession();
+  };
+
+  const handleSignOut = () => {
+    clearActiveSession();
+    persistActivePersonId('');
+    localStorage.removeItem(SAVED_EMAIL_KEY);
+    setSavedEmail('');
+  };
+
   const handleAuthenticated = ({ token, user: authedUser }) => {
     setAuthToken(token);
+    sessionStorage.setItem(SESSION_USER_KEY, JSON.stringify(authedUser));
     localStorage.setItem(SAVED_EMAIL_KEY, authedUser.email);
     setSavedEmail(authedUser.email);
     setUser(authedUser);
@@ -107,15 +160,27 @@ export default function App() {
     setSavedEmail('');
   };
 
-  const loadPeople = useCallback(async () => {
+  const loadWorkspace = useCallback(async () => {
     if (!user) return;
+    const activePersonId = readInitialPersonId();
     try {
-      const list = await getPeople();
+      const [list, personData] = await Promise.all([
+        getPeople(),
+        activePersonId
+          ? getPersonDetails(activePersonId).catch(() => null)
+          : Promise.resolve(null),
+      ]);
       setPeople(list);
+      if (personData?.person) {
+        setSelectedPerson(personData.person);
+        setDocuments(personData.documents || []);
+      } else if (activePersonId) {
+        persistActivePersonId('');
+      }
       setError('');
     } catch (err) {
       if (err.status === 401) {
-        handleLock();
+        clearActiveSession();
         return;
       }
       setError(err.message || 'Unable to load people');
@@ -124,9 +189,9 @@ export default function App() {
 
   useEffect(() => {
     if (user) {
-      loadPeople();
+      loadWorkspace();
     }
-  }, [user, loadPeople]);
+  }, [user, loadWorkspace]);
 
   useEffect(() => {
     const q = homeSearch.trim();
@@ -141,7 +206,7 @@ export default function App() {
       } catch {
         setHomeDocResults([]);
       }
-    }, 180);
+    }, 150);
     return () => clearTimeout(timer);
   }, [user, homeSearch, selectedPerson]);
 
@@ -153,11 +218,20 @@ export default function App() {
       setSelectedPerson(data.person);
       setDocuments(data.documents);
       setDocSearch('');
+      setCollapsedSections({});
+      persistActivePersonId(data.person._id);
     } catch (err) {
       setError(err.message || 'Unable to open person');
     } finally {
       setBusy(false);
     }
+  };
+
+  const goHome = () => {
+    setSelectedPerson(null);
+    setDocuments([]);
+    setDocSearch('');
+    persistActivePersonId('');
   };
 
   const handleAddPerson = async (name) => {
@@ -171,32 +245,48 @@ export default function App() {
       await deletePerson(person._id);
       setPeople((prev) => prev.filter((p) => p._id !== person._id));
       if (selectedPerson?._id === person._id) {
-        setSelectedPerson(null);
-        setDocuments([]);
+        goHome();
       }
     } catch (err) {
       setError(err.message || 'Delete failed');
     }
   };
 
+  const uploadBatchFast = async (personId, entries, category, onProgress) => {
+    let completed = 0;
+    const total = entries.length;
+    const tasks = entries.map(async (entry) => {
+      const optimizedFile = await compressImageIfNeeded(entry.file);
+      const created = await uploadDocument(personId, {
+        file: optimizedFile,
+        category,
+        title: entry.title,
+      });
+      completed += 1;
+      if (onProgress) onProgress(completed, total);
+      return created;
+    });
+    return Promise.all(tasks);
+  };
+
   const handleAddDocumentSection = async ({ name, files = [], onProgress }) => {
     if (!selectedPerson) return;
     const updatedPerson = await addPersonSection(selectedPerson._id, name);
     setSelectedPerson(updatedPerson);
-    const uploaded = [];
-    for (let i = 0; i < files.length; i += 1) {
-      const file = files[i];
-      if (onProgress) onProgress(i + 1, files.length);
-      const baseTitle = file.name.replace(/\.[^/.]+$/, '') || name;
-      const title = files.length === 1 ? name : `${name} - ${baseTitle}`;
-      const created = await uploadDocument(selectedPerson._id, {
-        file,
-        category: name,
-        title,
+    if (files.length > 0) {
+      const entries = files.map((file) => {
+        const baseTitle = file.name.replace(/\.[^/.]+$/, '') || name;
+        return {
+          file,
+          title: files.length === 1 ? name : `${name} - ${baseTitle}`,
+        };
       });
-      uploaded.push(created);
-    }
-    if (uploaded.length > 0) {
+      const uploaded = await uploadBatchFast(
+        selectedPerson._id,
+        entries,
+        name,
+        onProgress
+      );
       setDocuments((prev) => [...uploaded.reverse(), ...prev]);
     }
   };
@@ -219,16 +309,12 @@ export default function App() {
 
   const handleUploadDoc = async ({ items, category, onProgress }) => {
     if (!selectedPerson) return;
-    const uploaded = [];
-    for (let i = 0; i < items.length; i += 1) {
-      if (onProgress) onProgress(i + 1, items.length);
-      const created = await uploadDocument(selectedPerson._id, {
-        file: items[i].file,
-        category,
-        title: items[i].title,
-      });
-      uploaded.push(created);
-    }
+    const uploaded = await uploadBatchFast(
+      selectedPerson._id,
+      items,
+      category,
+      onProgress
+    );
     if (uploaded.length > 0) {
       setDocuments((prev) => [...uploaded.reverse(), ...prev]);
     }
@@ -287,6 +373,13 @@ export default function App() {
     }
   };
 
+  const toggleSectionCollapse = (sectionName) => {
+    setCollapsedSections((prev) => ({
+      ...prev,
+      [sectionName]: !prev[sectionName],
+    }));
+  };
+
   const filteredPeople = useMemo(() => {
     const q = homeSearch.trim().toLowerCase();
     if (!q) return people;
@@ -322,6 +415,7 @@ export default function App() {
   }, [selectedPerson, documents]);
 
   const handleLoadingDone = useCallback(() => {
+    sessionStorage.setItem(SESSION_INTRO_KEY, '1');
     setLoadingDone(true);
   }, []);
 
@@ -337,31 +431,35 @@ export default function App() {
       <div className="app-shell">
         <header className="topbar">
           <div className="topbar-inner">
-            <button
-              type="button"
-              className="brand-btn"
-              onClick={() => {
-                setSelectedPerson(null);
-                setDocuments([]);
-                setDocSearch('');
-              }}
-            >
+            <button type="button" className="brand-btn" onClick={goHome}>
               <span className="brand-dot" />
               <span>Doc Manager</span>
             </button>
 
             <div className="topbar-actions">
               {user && (
-                <button
-                  type="button"
-                  className="theme-toggle"
-                  onClick={handleLock}
-                  title="Lock Doc Manager"
-                  aria-label="Lock"
-                >
-                  <Lock size={16} />
-                  <span className="hide-xs">Lock</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    className="theme-toggle"
+                    onClick={handleLock}
+                    title="Lock screen"
+                    aria-label="Lock"
+                  >
+                    <Lock size={16} />
+                    <span className="hide-xs">Lock</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="theme-toggle danger-outline"
+                    onClick={handleSignOut}
+                    title="Sign out"
+                    aria-label="Sign Out"
+                  >
+                    <LogOut size={16} />
+                    <span className="hide-xs">Sign Out</span>
+                  </button>
+                </>
               )}
 
               <button
@@ -373,7 +471,7 @@ export default function App() {
                 <span className="theme-icon-wrap">
                   {dark ? <Sun size={17} /> : <Moon size={17} />}
                 </span>
-                <span>{dark ? 'Light' : 'Night'}</span>
+                <span className="hide-xs">{dark ? 'Light' : 'Night'}</span>
               </button>
             </div>
           </div>
@@ -543,15 +641,7 @@ export default function App() {
               ) : (
                 <div key={selectedPerson._id} className="view-stage">
                   <div className="person-header">
-                    <button
-                      type="button"
-                      className="back-btn"
-                      onClick={() => {
-                        setSelectedPerson(null);
-                        setDocuments([]);
-                        setDocSearch('');
-                      }}
-                    >
+                    <button type="button" className="back-btn" onClick={goHome}>
                       <ArrowLeft size={17} />
                       <span>Back</span>
                     </button>
@@ -599,14 +689,27 @@ export default function App() {
                           sectionName.toLowerCase()
                       );
                       const isAadhar = sectionName.toLowerCase() === 'aadhar card';
+                      const isCollapsed = Boolean(collapsedSections[sectionName]);
                       return (
                         <section
                           key={sectionName}
-                          className="doc-column"
+                          className={`doc-column ${isCollapsed ? 'collapsed' : ''}`}
                           style={{ '--i': colIdx }}
                         >
                           <div className="doc-column-header">
-                            <h2 className="doc-column-title">{sectionName}</h2>
+                            <button
+                              type="button"
+                              className="doc-column-toggle"
+                              onClick={() => toggleSectionCollapse(sectionName)}
+                              aria-expanded={!isCollapsed}
+                            >
+                              <ChevronDown
+                                size={18}
+                                className={`col-chevron ${isCollapsed ? 'rotated' : ''}`}
+                              />
+                              <h2 className="doc-column-title">{sectionName}</h2>
+                            </button>
+
                             <div className="doc-column-actions">
                               <button
                                 type="button"
@@ -641,62 +744,72 @@ export default function App() {
                             </div>
                           </div>
 
-                          {colDocs.length > 0 ? (
-                            <div className="doc-list">
-                              {colDocs.map((doc, docIdx) => {
-                                const downloadHref = getDocumentFileUrl(doc, true);
-                                return (
-                                  <div
-                                    key={doc._id}
-                                    className="doc-item"
-                                    style={{ '--i': docIdx }}
-                                  >
-                                    <button
-                                      type="button"
-                                      className="doc-open-btn"
-                                      onClick={() => setPreviewDoc(doc)}
-                                    >
-                                      <FileText size={18} color="#51afe3" />
-                                      <span className="doc-title">{doc.title}</span>
-                                    </button>
-                                    <div className="doc-actions">
-                                      <button
-                                        type="button"
-                                        className="icon-btn"
-                                        onClick={() => setRenameTarget({ type: 'doc', doc })}
-                                        title="Rename"
-                                        aria-label={`Rename ${doc.title}`}
+                          <div
+                            className={`col-collapse-wrap ${
+                              isCollapsed ? 'is-collapsed' : ''
+                            }`}
+                          >
+                            <div className="col-collapse-inner">
+                              {colDocs.length > 0 ? (
+                                <div className="doc-list">
+                                  {colDocs.map((doc, docIdx) => {
+                                    const downloadHref = getDocumentFileUrl(doc, true);
+                                    return (
+                                      <div
+                                        key={doc._id}
+                                        className="doc-item"
+                                        style={{ '--i': docIdx }}
                                       >
-                                        <Pencil size={15} />
-                                      </button>
-                                      <a
-                                        href={downloadHref}
-                                        download={doc.originalName || doc.title}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        className="icon-btn"
-                                        title="Download"
-                                        aria-label={`Download ${doc.title}`}
-                                      >
-                                        <Download size={16} />
-                                      </a>
-                                      <button
-                                        type="button"
-                                        className="icon-btn danger"
-                                        onClick={() => handleDeleteDoc(doc)}
-                                        title="Delete"
-                                        aria-label={`Delete ${doc.title}`}
-                                      >
-                                        <Trash2 size={16} />
-                                      </button>
-                                    </div>
-                                  </div>
-                                );
-                              })}
+                                        <button
+                                          type="button"
+                                          className="doc-open-btn"
+                                          onClick={() => setPreviewDoc(doc)}
+                                        >
+                                          <FileText size={18} color="#51afe3" />
+                                          <span className="doc-title">{doc.title}</span>
+                                        </button>
+                                        <div className="doc-actions">
+                                          <button
+                                            type="button"
+                                            className="icon-btn"
+                                            onClick={() =>
+                                              setRenameTarget({ type: 'doc', doc })
+                                            }
+                                            title="Rename"
+                                            aria-label={`Rename ${doc.title}`}
+                                          >
+                                            <Pencil size={15} />
+                                          </button>
+                                          <a
+                                            href={downloadHref}
+                                            download={doc.originalName || doc.title}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                            className="icon-btn"
+                                            title="Download"
+                                            aria-label={`Download ${doc.title}`}
+                                          >
+                                            <Download size={16} />
+                                          </a>
+                                          <button
+                                            type="button"
+                                            className="icon-btn danger"
+                                            onClick={() => handleDeleteDoc(doc)}
+                                            title="Delete"
+                                            aria-label={`Delete ${doc.title}`}
+                                          >
+                                            <Trash2 size={16} />
+                                          </button>
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              ) : (
+                                <div className="column-empty">No documents</div>
+                              )}
                             </div>
-                          ) : (
-                            <div className="column-empty">No documents</div>
-                          )}
+                          </div>
                         </section>
                       );
                     })}
@@ -725,6 +838,7 @@ export default function App() {
       {uploadCategory && (
         <UploadDocModal
           category={uploadCategory}
+          sections={sections}
           onClose={() => setUploadCategory(null)}
           onUpload={handleUploadDoc}
         />

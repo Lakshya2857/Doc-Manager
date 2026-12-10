@@ -1,11 +1,19 @@
 import { useState } from 'react';
-import { Upload, X } from 'lucide-react';
+import { ChevronDown, Upload, X } from 'lucide-react';
 
 function stripExtension(filename) {
   return filename.replace(/\.[^/.]+$/, '');
 }
 
-export default function UploadDocModal({ category, onClose, onUpload }) {
+export default function UploadDocModal({
+  category,
+  sections = [],
+  onClose,
+  onUpload,
+}) {
+  const [selectedCategory, setSelectedCategory] = useState(
+    category || sections[0] || 'Aadhar Card'
+  );
   const [items, setItems] = useState([]);
   const [dragActive, setDragActive] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -20,9 +28,9 @@ export default function UploadDocModal({ category, onClose, onUpload }) {
       const next = [...prev];
       for (const file of incoming) {
         const defaultTitle =
-          prev.length === 0 && incoming.length === 1 && category
-            ? `${category} - ${stripExtension(file.name)}`
-            : stripExtension(file.name) || category || 'Document';
+          prev.length === 0 && incoming.length === 1 && selectedCategory
+            ? `${selectedCategory} - ${stripExtension(file.name)}`
+            : stripExtension(file.name) || selectedCategory || 'Document';
         next.push({
           id: `${file.name}-${file.size}-${file.lastModified}-${Math.random()}`,
           file,
@@ -51,13 +59,14 @@ export default function UploadDocModal({ category, onClose, onUpload }) {
     }
     setUploading(true);
     setError('');
+    setProgressText(`Uploading ${items.length}...`);
     try {
       await onUpload({
         items: items.map((it) => ({
           file: it.file,
-          title: it.title.trim() || stripExtension(it.file.name) || category,
+          title: it.title.trim() || stripExtension(it.file.name) || selectedCategory,
         })),
-        category,
+        category: selectedCategory,
         onProgress: (done, total) => setProgressText(`Uploading ${done}/${total}...`),
       });
       onClose();
@@ -68,11 +77,13 @@ export default function UploadDocModal({ category, onClose, onUpload }) {
     }
   };
 
+  const fieldOptions = sections.length > 0 ? sections : [selectedCategory];
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-card" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <h2 className="modal-title">Upload to {category}</h2>
+          <h2 className="modal-title">Upload Document</h2>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
             <X size={20} />
           </button>
@@ -80,6 +91,25 @@ export default function UploadDocModal({ category, onClose, onUpload }) {
 
         <form onSubmit={handleSubmit}>
           {error && <div className="error-banner">{error}</div>}
+
+          <label className="field-label" htmlFor="upload-field-select">
+            Document Field
+          </label>
+          <div className="select-wrap">
+            <select
+              id="upload-field-select"
+              className="select-input"
+              value={selectedCategory}
+              onChange={(e) => setSelectedCategory(e.target.value)}
+            >
+              {fieldOptions.map((sec) => (
+                <option key={sec} value={sec}>
+                  {sec}
+                </option>
+              ))}
+            </select>
+            <ChevronDown size={18} className="select-chevron" />
+          </div>
 
           <label
             className={`file-dropzone ${dragActive ? 'drag-active' : ''}`}

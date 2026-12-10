@@ -1,9 +1,15 @@
 const API_BASE = '/api';
+const SESSION_TOKEN_KEY = 'doc_session_token';
 
-let authToken = '';
+let authToken = sessionStorage.getItem(SESSION_TOKEN_KEY) || '';
 
 export function setAuthToken(token) {
   authToken = token || '';
+  if (authToken) {
+    sessionStorage.setItem(SESSION_TOKEN_KEY, authToken);
+  } else {
+    sessionStorage.removeItem(SESSION_TOKEN_KEY);
+  }
 }
 
 export function getAuthToken() {

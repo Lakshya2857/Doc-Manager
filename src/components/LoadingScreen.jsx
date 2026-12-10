@@ -7,7 +7,7 @@ export default function LoadingScreen({ onDone }) {
   const [fadeOut, setFadeOut] = useState(false);
 
   useEffect(() => {
-    const duration = 1550;
+    const duration = 720;
     const start = performance.now();
     let frameId;
     let timerId;
@@ -15,7 +15,7 @@ export default function LoadingScreen({ onDone }) {
     const tick = (now) => {
       const elapsed = now - start;
       const ratio = Math.min(elapsed / duration, 1);
-      const eased = 1 - Math.pow(1 - ratio, 2.4);
+      const eased = 1 - Math.pow(1 - ratio, 2.2);
       const next = Math.round(eased * 100);
       setProgress(next);
 
@@ -25,8 +25,8 @@ export default function LoadingScreen({ onDone }) {
         setProgress(100);
         timerId = setTimeout(() => {
           setFadeOut(true);
-          setTimeout(onDone, 520);
-        }, 180);
+          setTimeout(onDone, 300);
+        }, 90);
       }
     };
 
@@ -51,7 +51,7 @@ export default function LoadingScreen({ onDone }) {
             <span
               key={idx}
               className="loading-char"
-              style={{ animationDelay: `${idx * 35}ms` }}
+              style={{ animationDelay: `${idx * 22}ms` }}
             >
               {ch === ' ' ? '\u00A0' : ch}
             </span>
