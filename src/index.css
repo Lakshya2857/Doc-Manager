@@ -953,10 +953,51 @@ input {
     transform 0.22s var(--ease-spring);
 }
 
-.file-dropzone:hover {
+.file-dropzone:hover,
+.file-dropzone.drag-active {
   border-color: var(--brand-blue);
   background: var(--brand-blue-soft);
   transform: scale(1.01);
+}
+
+.selected-files-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 190px;
+  overflow-y: auto;
+  margin-bottom: 16px;
+  padding-right: 2px;
+}
+
+.selected-file-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.text-input.compact {
+  margin-bottom: 0;
+  padding: 9px 12px;
+  font-size: 0.92rem;
+}
+
+.selected-file-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 0.9rem;
+}
+
+.selected-file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .modal-footer {

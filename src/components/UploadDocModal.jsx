@@ -1,34 +1,70 @@
 import { useState } from 'react';
 import { Upload, X } from 'lucide-react';
 
+function stripExtension(filename) {
+  return filename.replace(/\.[^/.]+$/, '');
+}
+
 export default function UploadDocModal({ category, onClose, onUpload }) {
-  const [file, setFile] = useState(null);
-  const [title, setTitle] = useState(category || '');
+  const [items, setItems] = useState([]);
+  const [dragActive, setDragActive] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [progressText, setProgressText] = useState('');
   const [error, setError] = useState('');
 
-  const handleFileChange = (selected) => {
-    if (!selected) return;
-    setFile(selected);
-    if (!title.trim()) {
-      setTitle(selected.name.replace(/\.[^/.]+$/, ''));
-    }
+  const addFiles = (fileList) => {
+    const incoming = Array.from(fileList || []);
+    if (incoming.length === 0) return;
+    setError('');
+    setItems((prev) => {
+      const next = [...prev];
+      for (const file of incoming) {
+        const defaultTitle =
+          prev.length === 0 && incoming.length === 1 && category
+            ? `${category} - ${stripExtension(file.name)}`
+            : stripExtension(file.name) || category || 'Document';
+        next.push({
+          id: `${file.name}-${file.size}-${file.lastModified}-${Math.random()}`,
+          file,
+          title: defaultTitle,
+        });
+      }
+      return next;
+    });
+  };
+
+  const updateTitle = (id, title) => {
+    setItems((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, title } : item))
+    );
+  };
+
+  const removeItem = (id) => {
+    setItems((prev) => prev.filter((item) => item.id !== id));
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!file) {
-      setError('Please choose a file.');
+    if (items.length === 0) {
+      setError('Please choose at least one file.');
       return;
     }
     setUploading(true);
     setError('');
     try {
-      await onUpload({ file, category, title: title.trim() || category });
+      await onUpload({
+        items: items.map((it) => ({
+          file: it.file,
+          title: it.title.trim() || stripExtension(it.file.name) || category,
+        })),
+        category,
+        onProgress: (done, total) => setProgressText(`Uploading ${done}/${total}...`),
+      });
       onClose();
     } catch (err) {
       setError(err.message || 'Upload failed');
       setUploading(false);
+      setProgressText('');
     }
   };
 
@@ -45,35 +81,72 @@ export default function UploadDocModal({ category, onClose, onUpload }) {
         <form onSubmit={handleSubmit}>
           {error && <div className="error-banner">{error}</div>}
 
-          <label className="file-dropzone">
+          <label
+            className={`file-dropzone ${dragActive ? 'drag-active' : ''}`}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragActive(true);
+            }}
+            onDragLeave={() => setDragActive(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragActive(false);
+              addFiles(e.dataTransfer.files);
+            }}
+          >
             <Upload size={24} color="#51afe3" />
-            <span>{file ? file.name : 'Choose PDF or Image'}</span>
+            <span>
+              {items.length > 0
+                ? `${items.length} file${items.length > 1 ? 's' : ''} selected — add more`
+                : 'Choose or drop PDF / Images (multiple allowed)'}
+            </span>
             <input
               type="file"
               accept="image/*,.pdf"
+              multiple
               hidden
-              onChange={(e) => handleFileChange(e.target.files?.[0])}
+              onChange={(e) => {
+                addFiles(e.target.files);
+                e.target.value = '';
+              }}
             />
           </label>
 
-          <label className="field-label" htmlFor="doc-title-input">
-            Document Name
-          </label>
-          <input
-            id="doc-title-input"
-            type="text"
-            className="text-input"
-            placeholder="e.g. Front Side, Back Side"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-          />
+          {items.length > 0 && (
+            <div className="selected-files-list">
+              {items.map((item) => (
+                <div key={item.id} className="selected-file-row">
+                  <input
+                    type="text"
+                    className="text-input compact"
+                    value={item.title}
+                    onChange={(e) => updateTitle(item.id, e.target.value)}
+                    placeholder="Document name"
+                    aria-label={`Name for ${item.file.name}`}
+                  />
+                  <button
+                    type="button"
+                    className="icon-btn danger"
+                    onClick={() => removeItem(item.id)}
+                    aria-label={`Remove ${item.file.name}`}
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
 
           <div className="modal-footer">
             <button type="button" className="btn-secondary" onClick={onClose}>
               Cancel
             </button>
             <button type="submit" className="btn-primary" disabled={uploading}>
-              {uploading ? 'Uploading...' : 'Upload'}
+              {uploading
+                ? progressText || 'Uploading...'
+                : items.length > 1
+                ? `Upload (${items.length})`
+                : 'Upload'}
             </button>
           </div>
         </form>

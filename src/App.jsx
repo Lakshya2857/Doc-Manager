@@ -123,17 +123,25 @@ export default function App() {
     }
   };
 
-  const handleAddDocumentSection = async ({ name, file }) => {
+  const handleAddDocumentSection = async ({ name, files = [], onProgress }) => {
     if (!selectedPerson) return;
     const updatedPerson = await addPersonSection(selectedPerson._id, name);
     setSelectedPerson(updatedPerson);
-    if (file) {
+    const uploaded = [];
+    for (let i = 0; i < files.length; i += 1) {
+      const file = files[i];
+      if (onProgress) onProgress(i + 1, files.length);
+      const baseTitle = file.name.replace(/\.[^/.]+$/, '') || name;
+      const title = files.length === 1 ? name : `${name} - ${baseTitle}`;
       const created = await uploadDocument(selectedPerson._id, {
         file,
         category: name,
-        title: name,
+        title,
       });
-      setDocuments((prev) => [created, ...prev]);
+      uploaded.push(created);
+    }
+    if (uploaded.length > 0) {
+      setDocuments((prev) => [...uploaded.reverse(), ...prev]);
     }
   };
 
@@ -153,14 +161,21 @@ export default function App() {
     }
   };
 
-  const handleUploadDoc = async ({ file, category, title }) => {
+  const handleUploadDoc = async ({ items, category, onProgress }) => {
     if (!selectedPerson) return;
-    const created = await uploadDocument(selectedPerson._id, {
-      file,
-      category,
-      title,
-    });
-    setDocuments((prev) => [created, ...prev]);
+    const uploaded = [];
+    for (let i = 0; i < items.length; i += 1) {
+      if (onProgress) onProgress(i + 1, items.length);
+      const created = await uploadDocument(selectedPerson._id, {
+        file: items[i].file,
+        category,
+        title: items[i].title,
+      });
+      uploaded.push(created);
+    }
+    if (uploaded.length > 0) {
+      setDocuments((prev) => [...uploaded.reverse(), ...prev]);
+    }
   };
 
   const handleDeleteDoc = async (doc) => {
