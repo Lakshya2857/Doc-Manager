@@ -68,6 +68,9 @@ router.get('/people/:id', async (req, res, next) => {
     if (!person) {
       return res.status(404).json({ error: 'Person not found' });
     }
+    if (!Array.isArray(person.sections) || person.sections.length === 0) {
+      person.sections = ['Aadhar Card'];
+    }
     const documents = await Document.find({ personId: person._id })
       .sort({ createdAt: -1 })
       .lean();
@@ -122,13 +125,80 @@ router.get('/documents/search', async (req, res, next) => {
   }
 });
 
+// Add a new document column/section to a person
+router.post('/people/:id/sections', async (req, res, next) => {
+  try {
+    if (!isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid person ID' });
+    }
+    const name = (req.body.name || '').trim();
+    if (!name) {
+      return res.status(400).json({ error: 'Document name is required' });
+    }
+    const person = await Person.findById(req.params.id);
+    if (!person) {
+      return res.status(404).json({ error: 'Person not found' });
+    }
+    if (!Array.isArray(person.sections) || person.sections.length === 0) {
+      person.sections = ['Aadhar Card'];
+    }
+    const exists = person.sections.some(
+      (s) => s.toLowerCase() === name.toLowerCase()
+    );
+    if (!exists) {
+      person.sections.push(name);
+      await person.save();
+    }
+    res.json(person);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Delete a custom document section and its documents
+router.delete('/people/:id/sections', async (req, res, next) => {
+  try {
+    if (!isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid person ID' });
+    }
+    const name = (req.query.name || req.body?.name || '').trim();
+    if (!name || name.toLowerCase() === 'aadhar card') {
+      return res.status(400).json({ error: 'Cannot remove Aadhar Card section' });
+    }
+    const person = await Person.findById(req.params.id);
+    if (!person) {
+      return res.status(404).json({ error: 'Person not found' });
+    }
+    const docs = await Document.find({
+      personId: person._id,
+      category: new RegExp(`^${escapeRegex(name)}$`, 'i'),
+    }).lean();
+    await Promise.all(
+      docs
+        .filter((d) => d.cloudinaryPublicId)
+        .map((d) => deleteFromCloudinary(d.cloudinaryPublicId, d.cloudinaryResourceType))
+    );
+    await Document.deleteMany({
+      personId: person._id,
+      category: new RegExp(`^${escapeRegex(name)}$`, 'i'),
+    });
+    person.sections = (person.sections || ['Aadhar Card']).filter(
+      (s) => s.toLowerCase() !== name.toLowerCase()
+    );
+    await person.save();
+    res.json({ person });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // Upload a document for a person
 router.post('/people/:id/documents', upload.single('file'), async (req, res, next) => {
   try {
     if (!isValidObjectId(req.params.id)) {
       return res.status(400).json({ error: 'Invalid person ID' });
     }
-    const person = await Person.findById(req.params.id).lean();
+    const person = await Person.findById(req.params.id);
     if (!person) {
       return res.status(404).json({ error: 'Person not found' });
     }
@@ -136,16 +206,19 @@ router.post('/people/:id/documents', upload.single('file'), async (req, res, nex
       return res.status(400).json({ error: 'File is required' });
     }
 
-    const category = ['aadhar', 'pan', 'other'].includes(req.body.category)
-      ? req.body.category
-      : 'other';
+    const category = (req.body.category || '').trim() || 'Aadhar Card';
+    const title =
+      (req.body.title || '').trim() ||
+      req.file.originalname.replace(/\.[^/.]+$/, '') ||
+      category;
 
-    const defaultTitles = {
-      aadhar: 'Aadhar Card',
-      pan: 'PAN Card',
-      other: req.file.originalname.replace(/\.[^/.]+$/, '') || 'Document',
-    };
-    const title = (req.body.title || '').trim() || defaultTitles[category];
+    if (!Array.isArray(person.sections) || person.sections.length === 0) {
+      person.sections = ['Aadhar Card'];
+    }
+    if (!person.sections.some((s) => s.toLowerCase() === category.toLowerCase())) {
+      person.sections.push(category);
+      await person.save();
+    }
 
     const docPayload = {
       personId: person._id,

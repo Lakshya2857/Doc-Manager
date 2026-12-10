@@ -30,6 +30,21 @@ export function deletePerson(id) {
   return request(`/people/${id}`, { method: 'DELETE' });
 }
 
+export function addPersonSection(personId, name) {
+  return request(`/people/${personId}/sections`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name }),
+  });
+}
+
+export function deletePersonSection(personId, name) {
+  return request(
+    `/people/${personId}/sections?name=${encodeURIComponent(name)}`,
+    { method: 'DELETE' }
+  );
+}
+
 export function uploadDocument(personId, { file, category, title }) {
   const formData = new FormData();
   formData.append('file', file);

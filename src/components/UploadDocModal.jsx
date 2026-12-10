@@ -1,24 +1,16 @@
 import { useState } from 'react';
 import { Upload, X } from 'lucide-react';
 
-const CATEGORY_LABELS = {
-  aadhar: 'Aadhar Card',
-  pan: 'PAN Card',
-  other: 'Other Documents',
-};
-
 export default function UploadDocModal({ category, onClose, onUpload }) {
   const [file, setFile] = useState(null);
-  const [title, setTitle] = useState(
-    category === 'other' ? '' : CATEGORY_LABELS[category] || ''
-  );
+  const [title, setTitle] = useState(category || '');
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
 
   const handleFileChange = (selected) => {
     if (!selected) return;
     setFile(selected);
-    if (category === 'other' && !title.trim()) {
+    if (!title.trim()) {
       setTitle(selected.name.replace(/\.[^/.]+$/, ''));
     }
   };
@@ -32,7 +24,7 @@ export default function UploadDocModal({ category, onClose, onUpload }) {
     setUploading(true);
     setError('');
     try {
-      await onUpload({ file, category, title: title.trim() });
+      await onUpload({ file, category, title: title.trim() || category });
       onClose();
     } catch (err) {
       setError(err.message || 'Upload failed');
@@ -44,7 +36,7 @@ export default function UploadDocModal({ category, onClose, onUpload }) {
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-card" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <h2 className="modal-title">Add {CATEGORY_LABELS[category]}</h2>
+          <h2 className="modal-title">Upload to {category}</h2>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
             <X size={20} />
           </button>
@@ -71,7 +63,7 @@ export default function UploadDocModal({ category, onClose, onUpload }) {
             id="doc-title-input"
             type="text"
             className="text-input"
-            placeholder="e.g. Driving License"
+            placeholder="e.g. Front Side, Back Side"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
           />

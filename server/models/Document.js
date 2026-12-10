@@ -10,8 +10,9 @@ const documentSchema = new mongoose.Schema(
     },
     category: {
       type: String,
-      enum: ['aadhar', 'pan', 'other'],
       required: true,
+      trim: true,
+      default: 'Aadhar Card',
     },
     title: {
       type: String,

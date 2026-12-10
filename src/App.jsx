@@ -12,8 +12,10 @@ import {
 } from 'lucide-react';
 import {
   addPerson,
+  addPersonSection,
   deleteDocument,
   deletePerson,
+  deletePersonSection,
   getPeople,
   getPersonDetails,
   searchAllDocuments,
@@ -21,18 +23,20 @@ import {
 } from './api';
 import LoadingScreen from './components/LoadingScreen';
 import AddPersonModal from './components/AddPersonModal';
+import AddDocumentSectionModal from './components/AddDocumentSectionModal';
 import UploadDocModal from './components/UploadDocModal';
 import PreviewModal from './components/PreviewModal';
 
-const COLUMNS = [
-  { key: 'aadhar', label: 'Aadhar Card' },
-  { key: 'pan', label: 'PAN Card' },
-  { key: 'other', label: 'Other Documents' },
-];
+function normalizeCategory(cat) {
+  if (!cat || cat.toLowerCase() === 'aadhar') return 'Aadhar Card';
+  return cat;
+}
 
 export default function App() {
   const [loadingDone, setLoadingDone] = useState(false);
-  const [dark, setDark] = useState(() => localStorage.getItem('doc_theme') === 'dark');
+  const [dark, setDark] = useState(
+    () => localStorage.getItem('doc_theme') !== 'light'
+  );
 
   const [people, setPeople] = useState([]);
   const [homeSearch, setHomeSearch] = useState('');
@@ -42,6 +46,7 @@ export default function App() {
   const [selectedPerson, setSelectedPerson] = useState(null);
   const [documents, setDocuments] = useState([]);
   const [docSearch, setDocSearch] = useState('');
+  const [showAddDocSection, setShowAddDocSection] = useState(false);
   const [uploadCategory, setUploadCategory] = useState(null);
   const [previewDoc, setPreviewDoc] = useState(null);
 
@@ -118,6 +123,36 @@ export default function App() {
     }
   };
 
+  const handleAddDocumentSection = async ({ name, file }) => {
+    if (!selectedPerson) return;
+    const updatedPerson = await addPersonSection(selectedPerson._id, name);
+    setSelectedPerson(updatedPerson);
+    if (file) {
+      const created = await uploadDocument(selectedPerson._id, {
+        file,
+        category: name,
+        title: name,
+      });
+      setDocuments((prev) => [created, ...prev]);
+    }
+  };
+
+  const handleDeleteSection = async (sectionName) => {
+    if (!selectedPerson) return;
+    if (!window.confirm(`Delete "${sectionName}" and its documents?`)) return;
+    try {
+      const res = await deletePersonSection(selectedPerson._id, sectionName);
+      setSelectedPerson(res.person);
+      setDocuments((prev) =>
+        prev.filter(
+          (d) => normalizeCategory(d.category).toLowerCase() !== sectionName.toLowerCase()
+        )
+      );
+    } catch (err) {
+      setError(err.message || 'Could not remove section');
+    }
+  };
+
   const handleUploadDoc = async ({ file, category, title }) => {
     if (!selectedPerson) return;
     const created = await uploadDocument(selectedPerson._id, {
@@ -158,6 +193,25 @@ export default function App() {
         d.category.toLowerCase().includes(q)
     );
   }, [documents, docSearch]);
+
+  const sections = useMemo(() => {
+    const base =
+      Array.isArray(selectedPerson?.sections) && selectedPerson.sections.length > 0
+        ? [...selectedPerson.sections]
+        : ['Aadhar Card'];
+    // Ensure Aadhar Card is always present
+    if (!base.some((s) => s.toLowerCase() === 'aadhar card')) {
+      base.unshift('Aadhar Card');
+    }
+    // Include any document categories present in existing docs
+    for (const d of documents) {
+      const cat = normalizeCategory(d.category);
+      if (!base.some((s) => s.toLowerCase() === cat.toLowerCase())) {
+        base.push(cat);
+      }
+    }
+    return base;
+  }, [selectedPerson, documents]);
 
   const handleLoadingDone = useCallback(() => {
     setLoadingDone(true);
@@ -367,23 +421,50 @@ export default function App() {
                     </button>
                   )}
                 </div>
+
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={() => setShowAddDocSection(true)}
+                >
+                  <Plus size={19} />
+                  <span>Add New Document</span>
+                </button>
               </div>
 
               <div className="columns-grid">
-                {COLUMNS.map((col) => {
-                  const colDocs = filteredDocs.filter((d) => d.category === col.key);
+                {sections.map((sectionName) => {
+                  const colDocs = filteredDocs.filter(
+                    (d) =>
+                      normalizeCategory(d.category).toLowerCase() ===
+                      sectionName.toLowerCase()
+                  );
+                  const isAadhar = sectionName.toLowerCase() === 'aadhar card';
                   return (
-                    <section key={col.key} className="doc-column">
+                    <section key={sectionName} className="doc-column">
                       <div className="doc-column-header">
-                        <h2 className="doc-column-title">{col.label}</h2>
-                        <button
-                          type="button"
-                          className="col-add-btn"
-                          onClick={() => setUploadCategory(col.key)}
-                        >
-                          <Plus size={15} />
-                          <span>Add</span>
-                        </button>
+                        <h2 className="doc-column-title">{sectionName}</h2>
+                        <div className="doc-column-actions">
+                          <button
+                            type="button"
+                            className="col-add-btn"
+                            onClick={() => setUploadCategory(sectionName)}
+                          >
+                            <Plus size={15} />
+                            <span>Add</span>
+                          </button>
+                          {!isAadhar && (
+                            <button
+                              type="button"
+                              className="icon-btn danger"
+                              onClick={() => handleDeleteSection(sectionName)}
+                              title={`Remove ${sectionName}`}
+                              aria-label={`Remove ${sectionName}`}
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          )}
+                        </div>
                       </div>
 
                       {colDocs.length > 0 ? (
@@ -445,6 +526,13 @@ export default function App() {
         <AddPersonModal
           onClose={() => setShowAddPerson(false)}
           onAdd={handleAddPerson}
+        />
+      )}
+
+      {showAddDocSection && (
+        <AddDocumentSectionModal
+          onClose={() => setShowAddDocSection(false)}
+          onAdd={handleAddDocumentSection}
         />
       )}
 
