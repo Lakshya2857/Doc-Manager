@@ -1,8 +1,15 @@
 const express = require('express');
 const multer = require('multer');
 const mongoose = require('mongoose');
+const User = require('../models/User');
 const Person = require('../models/Person');
 const Document = require('../models/Document');
+const {
+  hashPassword,
+  verifyPassword,
+  signToken,
+  requireAuth,
+} = require('../utils/auth');
 const {
   isCloudinaryConfigured,
   uploadToCloudinary,
@@ -24,6 +31,14 @@ function isValidObjectId(id) {
   return mongoose.Types.ObjectId.isValid(id);
 }
 
+function normalizeEmail(raw) {
+  return String(raw || '').trim().toLowerCase();
+}
+
+function isValidEmail(email) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
+
 router.get('/health', (req, res) => {
   res.json({
     ok: true,
@@ -32,11 +47,98 @@ router.get('/health', (req, res) => {
   });
 });
 
-// Get all people (optional ?q= filter)
+// Check whether an email already has an account
+router.post('/auth/check-email', async (req, res, next) => {
+  try {
+    const email = normalizeEmail(req.body.email);
+    if (!isValidEmail(email)) {
+      return res.status(400).json({ error: 'Please enter a valid email address' });
+    }
+    const existing = await User.findOne({ email }).select('_id').lean();
+    res.json({ exists: Boolean(existing), email });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Register a new email with a simple password
+router.post('/auth/register', async (req, res, next) => {
+  try {
+    const email = normalizeEmail(req.body.email);
+    const password = String(req.body.password || '');
+    if (!isValidEmail(email)) {
+      return res.status(400).json({ error: 'Please enter a valid email address' });
+    }
+    if (password.length < 4) {
+      return res.status(400).json({ error: 'Password must be at least 4 characters' });
+    }
+    const existing = await User.findOne({ email }).select('_id').lean();
+    if (existing) {
+      return res.status(409).json({ error: 'Account already exists. Please enter your password.' });
+    }
+
+    const user = await User.create({
+      email,
+      passwordHash: hashPassword(password),
+    });
+
+    // Claim any legacy unclaimed records if this is the very first registered user
+    const userCount = await User.countDocuments();
+    if (userCount === 1) {
+      await Person.updateMany(
+        { userId: { $exists: false } },
+        { $set: { userId: user._id } }
+      );
+      await Document.updateMany(
+        { userId: { $exists: false } },
+        { $set: { userId: user._id } }
+      );
+    }
+
+    const token = signToken({ uid: user._id.toString(), email: user.email });
+    res.status(201).json({
+      token,
+      user: { id: user._id.toString(), email: user.email },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Login with email + password
+router.post('/auth/login', async (req, res, next) => {
+  try {
+    const email = normalizeEmail(req.body.email);
+    const password = String(req.body.password || '');
+    if (!isValidEmail(email) || !password) {
+      return res.status(400).json({ error: 'Email and password are required' });
+    }
+    const user = await User.findOne({ email });
+    if (!user || !verifyPassword(password, user.passwordHash)) {
+      return res.status(401).json({ error: 'Incorrect password' });
+    }
+
+    const token = signToken({ uid: user._id.toString(), email: user.email });
+    res.json({
+      token,
+      user: { id: user._id.toString(), email: user.email },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Protected routes below
+router.use(requireAuth);
+
+// Get all people for signed-in user (optional ?q= filter)
 router.get('/people', async (req, res, next) => {
   try {
     const q = (req.query.q || '').trim();
-    const filter = q ? { name: { $regex: escapeRegex(q), $options: 'i' } } : {};
+    const filter = { userId: req.user.uid };
+    if (q) {
+      filter.name = { $regex: escapeRegex(q), $options: 'i' };
+    }
     const people = await Person.find(filter).sort({ createdAt: -1 }).lean();
     res.json(people);
   } catch (err) {
@@ -51,7 +153,10 @@ router.post('/people', async (req, res, next) => {
     if (!name) {
       return res.status(400).json({ error: 'Name is required' });
     }
-    const person = await Person.create({ name });
+    const person = await Person.create({
+      userId: req.user.uid,
+      name,
+    });
     res.status(201).json(person);
   } catch (err) {
     next(err);
@@ -64,14 +169,20 @@ router.get('/people/:id', async (req, res, next) => {
     if (!isValidObjectId(req.params.id)) {
       return res.status(400).json({ error: 'Invalid person ID' });
     }
-    const person = await Person.findById(req.params.id).lean();
+    const person = await Person.findOne({
+      _id: req.params.id,
+      userId: req.user.uid,
+    }).lean();
     if (!person) {
       return res.status(404).json({ error: 'Person not found' });
     }
     if (!Array.isArray(person.sections) || person.sections.length === 0) {
       person.sections = ['Aadhar Card'];
     }
-    const documents = await Document.find({ personId: person._id })
+    const documents = await Document.find({
+      personId: person._id,
+      userId: req.user.uid,
+    })
       .sort({ createdAt: -1 })
       .lean();
     res.json({ person, documents });
@@ -90,8 +201,8 @@ router.patch('/people/:id', async (req, res, next) => {
     if (!name) {
       return res.status(400).json({ error: 'Name is required' });
     }
-    const person = await Person.findByIdAndUpdate(
-      req.params.id,
+    const person = await Person.findOneAndUpdate(
+      { _id: req.params.id, userId: req.user.uid },
       { name },
       { new: true, runValidators: true }
     ).lean();
@@ -110,40 +221,25 @@ router.delete('/people/:id', async (req, res, next) => {
     if (!isValidObjectId(req.params.id)) {
       return res.status(400).json({ error: 'Invalid person ID' });
     }
-    const person = await Person.findById(req.params.id);
+    const person = await Person.findOne({
+      _id: req.params.id,
+      userId: req.user.uid,
+    });
     if (!person) {
       return res.status(404).json({ error: 'Person not found' });
     }
-    const docs = await Document.find({ personId: person._id }).lean();
+    const docs = await Document.find({
+      personId: person._id,
+      userId: req.user.uid,
+    }).lean();
     await Promise.all(
       docs
         .filter((d) => d.cloudinaryPublicId)
         .map((d) => deleteFromCloudinary(d.cloudinaryPublicId, d.cloudinaryResourceType))
     );
-    await Document.deleteMany({ personId: person._id });
+    await Document.deleteMany({ personId: person._id, userId: req.user.uid });
     await person.deleteOne();
     res.json({ deleted: true });
-  } catch (err) {
-    next(err);
-  }
-});
-
-// Search documents across all people
-router.get('/documents/search', async (req, res, next) => {
-  try {
-    const q = (req.query.q || '').trim();
-    if (!q) {
-      return res.json([]);
-    }
-    const regex = new RegExp(escapeRegex(q), 'i');
-    const docs = await Document.find({
-      $or: [{ title: regex }, { originalName: regex }, { category: regex }],
-    })
-      .populate('personId', 'name')
-      .sort({ createdAt: -1 })
-      .limit(50)
-      .lean();
-    res.json(docs);
   } catch (err) {
     next(err);
   }
@@ -159,7 +255,10 @@ router.post('/people/:id/sections', async (req, res, next) => {
     if (!name) {
       return res.status(400).json({ error: 'Document name is required' });
     }
-    const person = await Person.findById(req.params.id);
+    const person = await Person.findOne({
+      _id: req.params.id,
+      userId: req.user.uid,
+    });
     if (!person) {
       return res.status(404).json({ error: 'Person not found' });
     }
@@ -190,7 +289,10 @@ router.patch('/people/:id/sections', async (req, res, next) => {
     if (!oldName || !newName) {
       return res.status(400).json({ error: 'Both old and new names are required' });
     }
-    const person = await Person.findById(req.params.id);
+    const person = await Person.findOne({
+      _id: req.params.id,
+      userId: req.user.uid,
+    });
     if (!person) {
       return res.status(404).json({ error: 'Person not found' });
     }
@@ -218,6 +320,7 @@ router.patch('/people/:id/sections', async (req, res, next) => {
     await Document.updateMany(
       {
         personId: person._id,
+        userId: req.user.uid,
         category: new RegExp(`^${escapeRegex(oldName)}$`, 'i'),
       },
       { $set: { category: newName } }
@@ -238,12 +341,16 @@ router.delete('/people/:id/sections', async (req, res, next) => {
     if (!name || name.toLowerCase() === 'aadhar card') {
       return res.status(400).json({ error: 'Cannot remove Aadhar Card section' });
     }
-    const person = await Person.findById(req.params.id);
+    const person = await Person.findOne({
+      _id: req.params.id,
+      userId: req.user.uid,
+    });
     if (!person) {
       return res.status(404).json({ error: 'Person not found' });
     }
     const docs = await Document.find({
       personId: person._id,
+      userId: req.user.uid,
       category: new RegExp(`^${escapeRegex(name)}$`, 'i'),
     }).lean();
     await Promise.all(
@@ -253,6 +360,7 @@ router.delete('/people/:id/sections', async (req, res, next) => {
     );
     await Document.deleteMany({
       personId: person._id,
+      userId: req.user.uid,
       category: new RegExp(`^${escapeRegex(name)}$`, 'i'),
     });
     person.sections = (person.sections || ['Aadhar Card']).filter(
@@ -265,13 +373,38 @@ router.delete('/people/:id/sections', async (req, res, next) => {
   }
 });
 
+// Search documents across all people of the signed-in user
+router.get('/documents/search', async (req, res, next) => {
+  try {
+    const q = (req.query.q || '').trim();
+    if (!q) {
+      return res.json([]);
+    }
+    const regex = new RegExp(escapeRegex(q), 'i');
+    const docs = await Document.find({
+      userId: req.user.uid,
+      $or: [{ title: regex }, { originalName: regex }, { category: regex }],
+    })
+      .populate('personId', 'name')
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .lean();
+    res.json(docs);
+  } catch (err) {
+    next(err);
+  }
+});
+
 // Upload a document for a person
 router.post('/people/:id/documents', upload.single('file'), async (req, res, next) => {
   try {
     if (!isValidObjectId(req.params.id)) {
       return res.status(400).json({ error: 'Invalid person ID' });
     }
-    const person = await Person.findById(req.params.id);
+    const person = await Person.findOne({
+      _id: req.params.id,
+      userId: req.user.uid,
+    });
     if (!person) {
       return res.status(404).json({ error: 'Person not found' });
     }
@@ -294,6 +427,7 @@ router.post('/people/:id/documents', upload.single('file'), async (req, res, nex
     }
 
     const docPayload = {
+      userId: req.user.uid,
       personId: person._id,
       category,
       title,
@@ -303,7 +437,7 @@ router.post('/people/:id/documents', upload.single('file'), async (req, res, nex
 
     if (isCloudinaryConfigured()) {
       const result = await uploadToCloudinary(req.file.buffer, {
-        folder: `doc-manager/${person._id}`,
+        folder: `doc-manager/${req.user.uid}/${person._id}`,
         use_filename: true,
         unique_filename: true,
       });
@@ -316,7 +450,6 @@ router.post('/people/:id/documents', upload.single('file'), async (req, res, nex
       return res.status(201).json(clean);
     }
 
-    // Fallback when CLOUDINARY_CLOUD_NAME is not set yet: store safely in MongoDB
     docPayload.fileData = req.file.buffer;
     const created = await Document.create(docPayload);
     created.fileUrl = `/api/documents/${created._id}/file`;
@@ -335,7 +468,10 @@ router.get('/documents/:docId/file', async (req, res, next) => {
     if (!isValidObjectId(req.params.docId)) {
       return res.status(400).json({ error: 'Invalid document ID' });
     }
-    const doc = await Document.findById(req.params.docId).select('+fileData');
+    const doc = await Document.findOne({
+      _id: req.params.docId,
+      userId: req.user.uid,
+    }).select('+fileData');
     if (!doc) {
       return res.status(404).json({ error: 'Document not found' });
     }
@@ -368,8 +504,8 @@ router.patch('/documents/:docId', async (req, res, next) => {
     if (!title) {
       return res.status(400).json({ error: 'Document title is required' });
     }
-    const doc = await Document.findByIdAndUpdate(
-      req.params.docId,
+    const doc = await Document.findOneAndUpdate(
+      { _id: req.params.docId, userId: req.user.uid },
       { title },
       { new: true, runValidators: true }
     ).lean();
@@ -388,7 +524,10 @@ router.delete('/documents/:docId', async (req, res, next) => {
     if (!isValidObjectId(req.params.docId)) {
       return res.status(400).json({ error: 'Invalid document ID' });
     }
-    const doc = await Document.findById(req.params.docId);
+    const doc = await Document.findOne({
+      _id: req.params.docId,
+      userId: req.user.uid,
+    });
     if (!doc) {
       return res.status(404).json({ error: 'Document not found' });
     }

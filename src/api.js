@@ -1,12 +1,67 @@
 const API_BASE = '/api';
 
+let authToken = '';
+
+export function setAuthToken(token) {
+  authToken = token || '';
+}
+
+export function getAuthToken() {
+  return authToken;
+}
+
+export function getDocumentFileUrl(doc, download = false) {
+  const base = doc.fileUrl || `/api/documents/${doc._id}/file`;
+  if (base.startsWith('http')) {
+    return base;
+  }
+  const params = new URLSearchParams();
+  if (authToken) params.set('token', authToken);
+  if (download) params.set('download', '1');
+  const qs = params.toString();
+  return qs ? `${base}?${qs}` : base;
+}
+
 async function request(path, options = {}) {
-  const res = await fetch(`${API_BASE}${path}`, options);
+  const headers = new Headers(options.headers || {});
+  if (authToken) {
+    headers.set('Authorization', `Bearer ${authToken}`);
+  }
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...options,
+    headers,
+  });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(data.error || 'Request failed');
+    const err = new Error(data.error || 'Request failed');
+    err.status = res.status;
+    throw err;
   }
   return data;
+}
+
+export function checkEmail(email) {
+  return request('/auth/check-email', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email }),
+  });
+}
+
+export function registerAccount(email, password) {
+  return request('/auth/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password }),
+  });
+}
+
+export function loginAccount(email, password) {
+  return request('/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password }),
+  });
 }
 
 export function getPeople(q = '') {

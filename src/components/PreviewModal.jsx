@@ -1,4 +1,5 @@
 import { Download, Trash2, X } from 'lucide-react';
+import { getDocumentFileUrl } from '../api';
 
 export default function PreviewModal({ doc, onClose, onDelete }) {
   if (!doc) return null;
@@ -8,10 +9,8 @@ export default function PreviewModal({ doc, onClose, onDelete }) {
     doc.originalName?.toLowerCase().endsWith('.pdf') ||
     doc.fileUrl?.toLowerCase().endsWith('.pdf');
 
-  const fileSrc = doc.fileUrl || `/api/documents/${doc._id}/file`;
-  const downloadHref = fileSrc.startsWith('http')
-    ? fileSrc
-    : `${fileSrc}?download=1`;
+  const fileSrc = getDocumentFileUrl(doc, false);
+  const downloadHref = getDocumentFileUrl(doc, true);
 
   return (
     <div className="modal-backdrop" onClick={onClose}>

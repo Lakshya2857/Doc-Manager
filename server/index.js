@@ -3,7 +3,7 @@ const path = require('path');
 const fs = require('fs');
 const express = require('express');
 const cors = require('cors');
-const mongoose = require('mongoose');
+const connectDB = require('./db');
 const apiRoutes = require('./routes/api');
 
 const app = express();
@@ -11,9 +11,20 @@ const PORT = process.env.PORT || 3000;
 
 app.use(cors());
 app.use(express.json());
+
+// Ensure MongoDB connection is ready for every API request (important for Vercel serverless)
+app.use('/api', async (req, res, next) => {
+  try {
+    await connectDB();
+    next();
+  } catch (err) {
+    next(err);
+  }
+});
+
 app.use('/api', apiRoutes);
 
-// Serve built frontend in production / single-command mode
+// Serve built frontend in local single-command mode
 const distDir = path.join(__dirname, '..', 'dist');
 if (fs.existsSync(path.join(distDir, 'index.html'))) {
   app.use(express.static(distDir));
@@ -31,23 +42,18 @@ app.use((err, req, res, next) => {
   res.status(err.status || 500).json({ error: err.message || 'Server error' });
 });
 
-async function start() {
-  const mongoUri = process.env.MONGODB_URI;
-  if (!mongoUri) {
-    console.error('MONGODB_URI is missing in .env');
-    process.exit(1);
-  }
-
-  try {
-    await mongoose.connect(mongoUri);
-    console.log('Connected to MongoDB');
-  } catch (err) {
-    console.error('MongoDB connection failed:', err.message);
-  }
+if (require.main === module) {
+  connectDB()
+    .then(() => {
+      console.log('Connected to MongoDB');
+    })
+    .catch((err) => {
+      console.error('MongoDB connection failed:', err.message);
+    });
 
   app.listen(PORT, () => {
     console.log(`Doc Manager server running at http://localhost:${PORT}`);
   });
 }
 
-start();
+module.exports = app;

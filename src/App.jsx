@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   Download,
   FileText,
+  Lock,
   Moon,
   Pencil,
   Plus,
@@ -17,15 +18,18 @@ import {
   deleteDocument,
   deletePerson,
   deletePersonSection,
+  getDocumentFileUrl,
   getPeople,
   getPersonDetails,
   renameDocument,
   renamePerson,
   renamePersonSection,
   searchAllDocuments,
+  setAuthToken,
   uploadDocument,
 } from './api';
 import LoadingScreen from './components/LoadingScreen';
+import AuthScreen from './components/AuthScreen';
 import AddPersonModal from './components/AddPersonModal';
 import AddDocumentSectionModal from './components/AddDocumentSectionModal';
 import UploadDocModal from './components/UploadDocModal';
@@ -33,6 +37,7 @@ import PreviewModal from './components/PreviewModal';
 import RenameModal from './components/RenameModal';
 
 const THEME_KEY = 'doc_theme_v2';
+const SAVED_EMAIL_KEY = 'doc_saved_email';
 
 function normalizeCategory(cat) {
   if (!cat || cat.toLowerCase() === 'aadhar') return 'Aadhar Card';
@@ -44,6 +49,11 @@ export default function App() {
   const [dark, setDark] = useState(
     () => localStorage.getItem(THEME_KEY) !== 'light'
   );
+
+  const [savedEmail, setSavedEmail] = useState(
+    () => localStorage.getItem(SAVED_EMAIL_KEY) || ''
+  );
+  const [user, setUser] = useState(null);
 
   const [people, setPeople] = useState([]);
   const [homeSearch, setHomeSearch] = useState('');
@@ -73,23 +83,54 @@ export default function App() {
     });
   };
 
+  const handleLock = () => {
+    setAuthToken('');
+    setUser(null);
+    setPeople([]);
+    setSelectedPerson(null);
+    setDocuments([]);
+    setHomeSearch('');
+    setDocSearch('');
+    setPreviewDoc(null);
+  };
+
+  const handleAuthenticated = ({ token, user: authedUser }) => {
+    setAuthToken(token);
+    localStorage.setItem(SAVED_EMAIL_KEY, authedUser.email);
+    setSavedEmail(authedUser.email);
+    setUser(authedUser);
+    setError('');
+  };
+
+  const handleClearSavedEmail = () => {
+    localStorage.removeItem(SAVED_EMAIL_KEY);
+    setSavedEmail('');
+  };
+
   const loadPeople = useCallback(async () => {
+    if (!user) return;
     try {
       const list = await getPeople();
       setPeople(list);
       setError('');
     } catch (err) {
+      if (err.status === 401) {
+        handleLock();
+        return;
+      }
       setError(err.message || 'Unable to load people');
     }
-  }, []);
+  }, [user]);
 
   useEffect(() => {
-    loadPeople();
-  }, [loadPeople]);
+    if (user) {
+      loadPeople();
+    }
+  }, [user, loadPeople]);
 
   useEffect(() => {
     const q = homeSearch.trim();
-    if (!q || selectedPerson) {
+    if (!user || !q || selectedPerson) {
       setHomeDocResults([]);
       return;
     }
@@ -102,7 +143,7 @@ export default function App() {
       }
     }, 180);
     return () => clearTimeout(timer);
-  }, [homeSearch, selectedPerson]);
+  }, [user, homeSearch, selectedPerson]);
 
   const openPerson = async (person) => {
     setBusy(true);
@@ -268,11 +309,9 @@ export default function App() {
       Array.isArray(selectedPerson?.sections) && selectedPerson.sections.length > 0
         ? [...selectedPerson.sections]
         : ['Aadhar Card'];
-    // Ensure Aadhar Card is always present
     if (!base.some((s) => s.toLowerCase() === 'aadhar card')) {
       base.unshift('Aadhar Card');
     }
-    // Include any document categories present in existing docs
     for (const d of documents) {
       const cat = normalizeCategory(d.category);
       if (!base.some((s) => s.toLowerCase() === cat.toLowerCase())) {
@@ -311,341 +350,360 @@ export default function App() {
               <span>Doc Manager</span>
             </button>
 
-            <button
-              type="button"
-              className="theme-toggle"
-              onClick={toggleTheme}
-              aria-label="Toggle night mode"
-            >
-              <span className="theme-icon-wrap">
-                {dark ? <Sun size={17} /> : <Moon size={17} />}
-              </span>
-              <span>{dark ? 'Light' : 'Night'}</span>
-            </button>
+            <div className="topbar-actions">
+              {user && (
+                <button
+                  type="button"
+                  className="theme-toggle"
+                  onClick={handleLock}
+                  title="Lock Doc Manager"
+                  aria-label="Lock"
+                >
+                  <Lock size={16} />
+                  <span className="hide-xs">Lock</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                className="theme-toggle"
+                onClick={toggleTheme}
+                aria-label="Toggle night mode"
+              >
+                <span className="theme-icon-wrap">
+                  {dark ? <Sun size={17} /> : <Moon size={17} />}
+                </span>
+                <span>{dark ? 'Light' : 'Night'}</span>
+              </button>
+            </div>
           </div>
         </header>
 
         <main className="main-container">
-          {error && <div className="error-banner">{error}</div>}
-
-          {!selectedPerson ? (
-            <div key="home" className="view-stage">
-              <div className="controls-row">
-                <div className="search-box">
-                  <Search size={18} className="search-icon" />
-                  <input
-                    type="text"
-                    className="search-input"
-                    placeholder="Search person or document..."
-                    value={homeSearch}
-                    onChange={(e) => setHomeSearch(e.target.value)}
-                  />
-                  {homeSearch && (
-                    <button
-                      type="button"
-                      className="clear-search-btn"
-                      onClick={() => setHomeSearch('')}
-                      aria-label="Clear search"
-                    >
-                      <X size={16} />
-                    </button>
-                  )}
-                </div>
-
-                <button
-                  type="button"
-                  className="btn-primary"
-                  onClick={() => setShowAddPerson(true)}
-                >
-                  <Plus size={19} />
-                  <span>Add Person</span>
-                </button>
-              </div>
-
-              {filteredPeople.length > 0 ? (
-                <div className="people-grid">
-                  {filteredPeople.map((person, idx) => (
-                    <div
-                      key={person._id}
-                      className="person-card"
-                      style={{ '--i': idx }}
-                    >
-                      <button
-                        type="button"
-                        className="person-open-btn"
-                        onClick={() => openPerson(person)}
-                        disabled={busy}
-                      >
-                        <span className="person-avatar">
-                          {person.name.charAt(0).toUpperCase()}
-                        </span>
-                        <span className="person-name">{person.name}</span>
-                      </button>
-
-                      <div className="doc-actions">
-                        <button
-                          type="button"
-                          className="icon-btn"
-                          onClick={() => setRenameTarget({ type: 'person', person })}
-                          title="Rename person"
-                          aria-label={`Rename ${person.name}`}
-                        >
-                          <Pencil size={16} />
-                        </button>
-                        <button
-                          type="button"
-                          className="icon-btn danger"
-                          onClick={() => handleDeletePerson(person)}
-                          title="Delete person"
-                          aria-label={`Delete ${person.name}`}
-                        >
-                          <Trash2 size={17} />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                !homeSearch && (
-                  <div className="empty-state">
-                    Click <strong>+ Add Person</strong> to get started.
-                  </div>
-                )
-              )}
-
-              {homeSearch.trim() && (
-                <>
-                  {filteredPeople.length === 0 && homeDocResults.length === 0 && (
-                    <div className="empty-state">No matching person or document.</div>
-                  )}
-
-                  {homeDocResults.length > 0 && (
-                    <>
-                      <div className="search-section-label">Documents</div>
-                      <div className="search-doc-list">
-                        {homeDocResults.map((doc) => {
-                          const fileSrc = doc.fileUrl || `/api/documents/${doc._id}/file`;
-                          const downloadHref = fileSrc.startsWith('http')
-                            ? fileSrc
-                            : `${fileSrc}?download=1`;
-                          return (
-                            <div key={doc._id} className="doc-item">
-                              <button
-                                type="button"
-                                className="doc-open-btn"
-                                onClick={() => setPreviewDoc(doc)}
-                              >
-                                <FileText size={18} color="#51afe3" />
-                                <div style={{ minWidth: 0 }}>
-                                  <div className="doc-title">{doc.title}</div>
-                                  <div className="search-doc-meta">
-                                    {doc.personId?.name || 'Unknown'}
-                                  </div>
-                                </div>
-                              </button>
-                              <div className="doc-actions">
-                                <button
-                                  type="button"
-                                  className="icon-btn"
-                                  onClick={() => setRenameTarget({ type: 'doc', doc })}
-                                  title="Rename"
-                                  aria-label={`Rename ${doc.title}`}
-                                >
-                                  <Pencil size={15} />
-                                </button>
-                                <a
-                                  href={downloadHref}
-                                  download={doc.originalName || doc.title}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="icon-btn"
-                                  title="Download"
-                                >
-                                  <Download size={16} />
-                                </a>
-                                <button
-                                  type="button"
-                                  className="icon-btn danger"
-                                  onClick={() => handleDeleteDoc(doc)}
-                                  title="Delete"
-                                >
-                                  <Trash2 size={16} />
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </>
-                  )}
-                </>
-              )}
-            </div>
+          {!user ? (
+            <AuthScreen
+              savedEmail={savedEmail}
+              onAuthenticated={handleAuthenticated}
+              onClearSavedEmail={handleClearSavedEmail}
+            />
           ) : (
-            <div key={selectedPerson._id} className="view-stage">
-              <div className="person-header">
-                <button
-                  type="button"
-                  className="back-btn"
-                  onClick={() => {
-                    setSelectedPerson(null);
-                    setDocuments([]);
-                    setDocSearch('');
-                  }}
-                >
-                  <ArrowLeft size={17} />
-                  <span>Back</span>
-                </button>
+            <>
+              {error && <div className="error-banner">{error}</div>}
 
-                <h1 className="person-title">{selectedPerson.name}</h1>
-              </div>
+              {!selectedPerson ? (
+                <div key="home" className="view-stage">
+                  <div className="controls-row">
+                    <div className="search-box">
+                      <Search size={18} className="search-icon" />
+                      <input
+                        type="text"
+                        className="search-input"
+                        placeholder="Search person or document..."
+                        value={homeSearch}
+                        onChange={(e) => setHomeSearch(e.target.value)}
+                      />
+                      {homeSearch && (
+                        <button
+                          type="button"
+                          className="clear-search-btn"
+                          onClick={() => setHomeSearch('')}
+                          aria-label="Clear search"
+                        >
+                          <X size={16} />
+                        </button>
+                      )}
+                    </div>
 
-              <div className="controls-row">
-                <div className="search-box">
-                  <Search size={18} className="search-icon" />
-                  <input
-                    type="text"
-                    className="search-input"
-                    placeholder="Search document..."
-                    value={docSearch}
-                    onChange={(e) => setDocSearch(e.target.value)}
-                  />
-                  {docSearch && (
                     <button
                       type="button"
-                      className="clear-search-btn"
-                      onClick={() => setDocSearch('')}
-                      aria-label="Clear search"
+                      className="btn-primary"
+                      onClick={() => setShowAddPerson(true)}
                     >
-                      <X size={16} />
+                      <Plus size={19} />
+                      <span>Add Person</span>
                     </button>
-                  )}
-                </div>
+                  </div>
 
-                <button
-                  type="button"
-                  className="btn-primary"
-                  onClick={() => setShowAddDocSection(true)}
-                >
-                  <Plus size={19} />
-                  <span>Add New Document</span>
-                </button>
-              </div>
-
-              <div className="columns-grid">
-                {sections.map((sectionName, colIdx) => {
-                  const colDocs = filteredDocs.filter(
-                    (d) =>
-                      normalizeCategory(d.category).toLowerCase() ===
-                      sectionName.toLowerCase()
-                  );
-                  const isAadhar = sectionName.toLowerCase() === 'aadhar card';
-                  return (
-                    <section
-                      key={sectionName}
-                      className="doc-column"
-                      style={{ '--i': colIdx }}
-                    >
-                      <div className="doc-column-header">
-                        <h2 className="doc-column-title">{sectionName}</h2>
-                        <div className="doc-column-actions">
+                  {filteredPeople.length > 0 ? (
+                    <div className="people-grid">
+                      {filteredPeople.map((person, idx) => (
+                        <div
+                          key={person._id}
+                          className="person-card"
+                          style={{ '--i': idx }}
+                        >
                           <button
                             type="button"
-                            className="col-add-btn"
-                            onClick={() => setUploadCategory(sectionName)}
+                            className="person-open-btn"
+                            onClick={() => openPerson(person)}
+                            disabled={busy}
                           >
-                            <Plus size={15} />
-                            <span>Add</span>
+                            <span className="person-avatar">
+                              {person.name.charAt(0).toUpperCase()}
+                            </span>
+                            <span className="person-name">{person.name}</span>
                           </button>
-                          <button
-                            type="button"
-                            className="icon-btn"
-                            onClick={() =>
-                              setRenameTarget({ type: 'section', sectionName })
-                            }
-                            title={`Rename ${sectionName}`}
-                            aria-label={`Rename ${sectionName}`}
-                          >
-                            <Pencil size={15} />
-                          </button>
-                          {!isAadhar && (
+
+                          <div className="doc-actions">
+                            <button
+                              type="button"
+                              className="icon-btn"
+                              onClick={() => setRenameTarget({ type: 'person', person })}
+                              title="Rename person"
+                              aria-label={`Rename ${person.name}`}
+                            >
+                              <Pencil size={16} />
+                            </button>
                             <button
                               type="button"
                               className="icon-btn danger"
-                              onClick={() => handleDeleteSection(sectionName)}
-                              title={`Remove ${sectionName}`}
-                              aria-label={`Remove ${sectionName}`}
+                              onClick={() => handleDeletePerson(person)}
+                              title="Delete person"
+                              aria-label={`Delete ${person.name}`}
                             >
-                              <Trash2 size={16} />
+                              <Trash2 size={17} />
                             </button>
-                          )}
+                          </div>
                         </div>
+                      ))}
+                    </div>
+                  ) : (
+                    !homeSearch && (
+                      <div className="empty-state">
+                        Click <strong>+ Add Person</strong> to get started.
                       </div>
+                    )
+                  )}
 
-                      {colDocs.length > 0 ? (
-                        <div className="doc-list">
-                          {colDocs.map((doc, docIdx) => {
-                            const fileSrc = doc.fileUrl || `/api/documents/${doc._id}/file`;
-                            const downloadHref = fileSrc.startsWith('http')
-                              ? fileSrc
-                              : `${fileSrc}?download=1`;
-                            return (
-                              <div
-                                key={doc._id}
-                                className="doc-item"
-                                style={{ '--i': docIdx }}
+                  {homeSearch.trim() && (
+                    <>
+                      {filteredPeople.length === 0 && homeDocResults.length === 0 && (
+                        <div className="empty-state">No matching person or document.</div>
+                      )}
+
+                      {homeDocResults.length > 0 && (
+                        <>
+                          <div className="search-section-label">Documents</div>
+                          <div className="search-doc-list">
+                            {homeDocResults.map((doc) => {
+                              const downloadHref = getDocumentFileUrl(doc, true);
+                              return (
+                                <div key={doc._id} className="doc-item">
+                                  <button
+                                    type="button"
+                                    className="doc-open-btn"
+                                    onClick={() => setPreviewDoc(doc)}
+                                  >
+                                    <FileText size={18} color="#51afe3" />
+                                    <div style={{ minWidth: 0 }}>
+                                      <div className="doc-title">{doc.title}</div>
+                                      <div className="search-doc-meta">
+                                        {doc.personId?.name || 'Unknown'}
+                                      </div>
+                                    </div>
+                                  </button>
+                                  <div className="doc-actions">
+                                    <button
+                                      type="button"
+                                      className="icon-btn"
+                                      onClick={() => setRenameTarget({ type: 'doc', doc })}
+                                      title="Rename"
+                                      aria-label={`Rename ${doc.title}`}
+                                    >
+                                      <Pencil size={15} />
+                                    </button>
+                                    <a
+                                      href={downloadHref}
+                                      download={doc.originalName || doc.title}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="icon-btn"
+                                      title="Download"
+                                    >
+                                      <Download size={16} />
+                                    </a>
+                                    <button
+                                      type="button"
+                                      className="icon-btn danger"
+                                      onClick={() => handleDeleteDoc(doc)}
+                                      title="Delete"
+                                    >
+                                      <Trash2 size={16} />
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </>
+                      )}
+                    </>
+                  )}
+                </div>
+              ) : (
+                <div key={selectedPerson._id} className="view-stage">
+                  <div className="person-header">
+                    <button
+                      type="button"
+                      className="back-btn"
+                      onClick={() => {
+                        setSelectedPerson(null);
+                        setDocuments([]);
+                        setDocSearch('');
+                      }}
+                    >
+                      <ArrowLeft size={17} />
+                      <span>Back</span>
+                    </button>
+
+                    <h1 className="person-title">{selectedPerson.name}</h1>
+                  </div>
+
+                  <div className="controls-row">
+                    <div className="search-box">
+                      <Search size={18} className="search-icon" />
+                      <input
+                        type="text"
+                        className="search-input"
+                        placeholder="Search document..."
+                        value={docSearch}
+                        onChange={(e) => setDocSearch(e.target.value)}
+                      />
+                      {docSearch && (
+                        <button
+                          type="button"
+                          className="clear-search-btn"
+                          onClick={() => setDocSearch('')}
+                          aria-label="Clear search"
+                        >
+                          <X size={16} />
+                        </button>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      onClick={() => setShowAddDocSection(true)}
+                    >
+                      <Plus size={19} />
+                      <span>Add New Document</span>
+                    </button>
+                  </div>
+
+                  <div className="columns-grid">
+                    {sections.map((sectionName, colIdx) => {
+                      const colDocs = filteredDocs.filter(
+                        (d) =>
+                          normalizeCategory(d.category).toLowerCase() ===
+                          sectionName.toLowerCase()
+                      );
+                      const isAadhar = sectionName.toLowerCase() === 'aadhar card';
+                      return (
+                        <section
+                          key={sectionName}
+                          className="doc-column"
+                          style={{ '--i': colIdx }}
+                        >
+                          <div className="doc-column-header">
+                            <h2 className="doc-column-title">{sectionName}</h2>
+                            <div className="doc-column-actions">
+                              <button
+                                type="button"
+                                className="col-add-btn"
+                                onClick={() => setUploadCategory(sectionName)}
                               >
+                                <Plus size={15} />
+                                <span>Add</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                onClick={() =>
+                                  setRenameTarget({ type: 'section', sectionName })
+                                }
+                                title={`Rename ${sectionName}`}
+                                aria-label={`Rename ${sectionName}`}
+                              >
+                                <Pencil size={15} />
+                              </button>
+                              {!isAadhar && (
                                 <button
                                   type="button"
-                                  className="doc-open-btn"
-                                  onClick={() => setPreviewDoc(doc)}
+                                  className="icon-btn danger"
+                                  onClick={() => handleDeleteSection(sectionName)}
+                                  title={`Remove ${sectionName}`}
+                                  aria-label={`Remove ${sectionName}`}
                                 >
-                                  <FileText size={18} color="#51afe3" />
-                                  <span className="doc-title">{doc.title}</span>
+                                  <Trash2 size={16} />
                                 </button>
-                                <div className="doc-actions">
-                                  <button
-                                    type="button"
-                                    className="icon-btn"
-                                    onClick={() => setRenameTarget({ type: 'doc', doc })}
-                                    title="Rename"
-                                    aria-label={`Rename ${doc.title}`}
+                              )}
+                            </div>
+                          </div>
+
+                          {colDocs.length > 0 ? (
+                            <div className="doc-list">
+                              {colDocs.map((doc, docIdx) => {
+                                const downloadHref = getDocumentFileUrl(doc, true);
+                                return (
+                                  <div
+                                    key={doc._id}
+                                    className="doc-item"
+                                    style={{ '--i': docIdx }}
                                   >
-                                    <Pencil size={15} />
-                                  </button>
-                                  <a
-                                    href={downloadHref}
-                                    download={doc.originalName || doc.title}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="icon-btn"
-                                    title="Download"
-                                    aria-label={`Download ${doc.title}`}
-                                  >
-                                    <Download size={16} />
-                                  </a>
-                                  <button
-                                    type="button"
-                                    className="icon-btn danger"
-                                    onClick={() => handleDeleteDoc(doc)}
-                                    title="Delete"
-                                    aria-label={`Delete ${doc.title}`}
-                                  >
-                                    <Trash2 size={16} />
-                                  </button>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      ) : (
-                        <div className="column-empty">No documents</div>
-                      )}
-                    </section>
-                  );
-                })}
-              </div>
-            </div>
+                                    <button
+                                      type="button"
+                                      className="doc-open-btn"
+                                      onClick={() => setPreviewDoc(doc)}
+                                    >
+                                      <FileText size={18} color="#51afe3" />
+                                      <span className="doc-title">{doc.title}</span>
+                                    </button>
+                                    <div className="doc-actions">
+                                      <button
+                                        type="button"
+                                        className="icon-btn"
+                                        onClick={() => setRenameTarget({ type: 'doc', doc })}
+                                        title="Rename"
+                                        aria-label={`Rename ${doc.title}`}
+                                      >
+                                        <Pencil size={15} />
+                                      </button>
+                                      <a
+                                        href={downloadHref}
+                                        download={doc.originalName || doc.title}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="icon-btn"
+                                        title="Download"
+                                        aria-label={`Download ${doc.title}`}
+                                      >
+                                        <Download size={16} />
+                                      </a>
+                                      <button
+                                        type="button"
+                                        className="icon-btn danger"
+                                        onClick={() => handleDeleteDoc(doc)}
+                                        title="Delete"
+                                        aria-label={`Delete ${doc.title}`}
+                                      >
+                                        <Trash2 size={16} />
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            <div className="column-empty">No documents</div>
+                          )}
+                        </section>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </>
           )}
         </main>
       </div>
