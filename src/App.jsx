@@ -221,6 +221,11 @@ export default function App() {
     <>
       {!loadingDone && <LoadingScreen onDone={handleLoadingDone} />}
 
+      <div className="ambient-bg" aria-hidden="true">
+        <span className="ambient-orb orb-1" />
+        <span className="ambient-orb orb-2" />
+      </div>
+
       <div className="app-shell">
         <header className="topbar">
           <div className="topbar-inner">
@@ -243,7 +248,9 @@ export default function App() {
               onClick={() => setDark((prev) => !prev)}
               aria-label="Toggle night mode"
             >
-              {dark ? <Sun size={17} /> : <Moon size={17} />}
+              <span className="theme-icon-wrap">
+                {dark ? <Sun size={17} /> : <Moon size={17} />}
+              </span>
               <span>{dark ? 'Light' : 'Night'}</span>
             </button>
           </div>
@@ -253,7 +260,7 @@ export default function App() {
           {error && <div className="error-banner">{error}</div>}
 
           {!selectedPerson ? (
-            <>
+            <div key="home" className="view-stage">
               <div className="controls-row">
                 <div className="search-box">
                   <Search size={18} className="search-icon" />
@@ -288,8 +295,12 @@ export default function App() {
 
               {filteredPeople.length > 0 ? (
                 <div className="people-grid">
-                  {filteredPeople.map((person) => (
-                    <div key={person._id} className="person-card">
+                  {filteredPeople.map((person, idx) => (
+                    <div
+                      key={person._id}
+                      className="person-card"
+                      style={{ '--i': idx }}
+                    >
                       <button
                         type="button"
                         className="person-open-btn"
@@ -380,9 +391,9 @@ export default function App() {
                   )}
                 </>
               )}
-            </>
+            </div>
           ) : (
-            <>
+            <div key={selectedPerson._id} className="view-stage">
               <div className="person-header">
                 <button
                   type="button"
@@ -433,7 +444,7 @@ export default function App() {
               </div>
 
               <div className="columns-grid">
-                {sections.map((sectionName) => {
+                {sections.map((sectionName, colIdx) => {
                   const colDocs = filteredDocs.filter(
                     (d) =>
                       normalizeCategory(d.category).toLowerCase() ===
@@ -441,7 +452,11 @@ export default function App() {
                   );
                   const isAadhar = sectionName.toLowerCase() === 'aadhar card';
                   return (
-                    <section key={sectionName} className="doc-column">
+                    <section
+                      key={sectionName}
+                      className="doc-column"
+                      style={{ '--i': colIdx }}
+                    >
                       <div className="doc-column-header">
                         <h2 className="doc-column-title">{sectionName}</h2>
                         <div className="doc-column-actions">
@@ -469,13 +484,17 @@ export default function App() {
 
                       {colDocs.length > 0 ? (
                         <div className="doc-list">
-                          {colDocs.map((doc) => {
+                          {colDocs.map((doc, docIdx) => {
                             const fileSrc = doc.fileUrl || `/api/documents/${doc._id}/file`;
                             const downloadHref = fileSrc.startsWith('http')
                               ? fileSrc
                               : `${fileSrc}?download=1`;
                             return (
-                              <div key={doc._id} className="doc-item">
+                              <div
+                                key={doc._id}
+                                className="doc-item"
+                                style={{ '--i': docIdx }}
+                              >
                                 <button
                                   type="button"
                                   className="doc-open-btn"
@@ -517,7 +536,7 @@ export default function App() {
                   );
                 })}
               </div>
-            </>
+            </div>
           )}
         </main>
       </div>
