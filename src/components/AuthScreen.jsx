@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Eye, EyeOff, Lock, Mail } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, Lock, Mail } from 'lucide-react';
 import { checkEmail, loginAccount, registerAccount } from '../api';
 
 export default function AuthScreen({ savedEmail, onAuthenticated, onClearSavedEmail }) {
@@ -65,56 +65,68 @@ export default function AuthScreen({ savedEmail, onAuthenticated, onClearSavedEm
 
   return (
     <div className="auth-wrap view-stage">
-      <div className="auth-card">
-        <div className="auth-icon-badge">
-          {step === 'email' ? <Mail size={22} /> : <Lock size={22} />}
+      <div className="auth-minimal">
+        <div className="auth-top">
+          <div className="auth-mark" aria-hidden="true">
+            {step === 'email' ? <Mail size={19} /> : <Lock size={19} />}
+          </div>
+          <h1 className="auth-heading">
+            {step === 'email'
+              ? 'Sign in'
+              : step === 'set-password'
+              ? 'Create password'
+              : 'Welcome back'}
+          </h1>
+          <p className="auth-sub">
+            {step === 'email'
+              ? 'Sync documents across your devices'
+              : step === 'set-password'
+              ? 'Set a simple password (4+ characters)'
+              : 'Enter your password to unlock'}
+          </p>
         </div>
 
-        <h1 className="auth-title">
-          {step === 'email'
-            ? 'Sign In'
-            : step === 'set-password'
-            ? 'Set Password'
-            : 'Enter Password'}
-        </h1>
-
         {step !== 'email' && (
-          <div className="auth-email-pill">{email}</div>
+          <div className="auth-account-bar">
+            <span className="auth-email-text">{email}</span>
+            <button type="button" className="auth-switch-btn" onClick={switchEmail}>
+              Switch
+            </button>
+          </div>
         )}
 
         {error && <div className="error-banner">{error}</div>}
 
         {step === 'email' ? (
-          <form onSubmit={handleEmailSubmit}>
-            <label className="field-label" htmlFor="auth-email-input">
-              Email
-            </label>
-            <input
-              id="auth-email-input"
-              type="email"
-              className="text-input"
-              placeholder="Enter your email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              autoFocus
-            />
+          <form onSubmit={handleEmailSubmit} className="auth-form">
+            <div className="minimal-input-group">
+              <input
+                id="auth-email-input"
+                type="email"
+                className="minimal-input"
+                placeholder="name@example.com"
+                aria-label="Email address"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                autoFocus
+              />
+            </div>
             <button type="submit" className="btn-primary auth-submit" disabled={busy}>
-              {busy ? 'Checking...' : 'Continue'}
+              <span>{busy ? 'Checking...' : 'Continue'}</span>
+              {!busy && <ArrowRight size={17} />}
             </button>
           </form>
         ) : (
-          <form onSubmit={handlePasswordSubmit}>
-            <label className="field-label" htmlFor="auth-password-input">
-              {step === 'set-password' ? 'Create a simple password' : 'Password'}
-            </label>
-            <div className="password-field">
+          <form onSubmit={handlePasswordSubmit} className="auth-form">
+            <div className="minimal-input-group">
               <input
                 id="auth-password-input"
                 type={showPassword ? 'text' : 'password'}
-                className="text-input password-input"
+                className="minimal-input has-trailing"
                 placeholder={
-                  step === 'set-password' ? 'At least 4 characters' : 'Enter your password'
+                  step === 'set-password' ? 'Create password' : 'Enter password'
                 }
+                aria-label="Password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 autoFocus
@@ -125,20 +137,19 @@ export default function AuthScreen({ savedEmail, onAuthenticated, onClearSavedEm
                 onClick={() => setShowPassword((prev) => !prev)}
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
               >
-                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
               </button>
             </div>
 
             <button type="submit" className="btn-primary auth-submit" disabled={busy}>
-              {busy
-                ? 'Please wait...'
-                : step === 'set-password'
-                ? 'Set Password & Open'
-                : 'Unlock'}
-            </button>
-
-            <button type="button" className="auth-link-btn" onClick={switchEmail}>
-              Use a different email
+              <span>
+                {busy
+                  ? 'Unlocking...'
+                  : step === 'set-password'
+                  ? 'Set Password & Open'
+                  : 'Unlock'}
+              </span>
+              {!busy && <ArrowRight size={17} />}
             </button>
           </form>
         )}

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { X } from 'lucide-react';
+import { UserPlus, X } from 'lucide-react';
 
 export default function AddPersonModal({ onClose, onAdd }) {
   const [name, setName] = useState('');
@@ -25,38 +25,36 @@ export default function AddPersonModal({ onClose, onAdd }) {
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
-          <h2 className="modal-title">Add Person</h2>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
-            <X size={20} />
-          </button>
-        </div>
-
+    <div className="modal-backdrop spotlight-backdrop" onClick={onClose}>
+      <div className="spotlight-card" onClick={(e) => e.stopPropagation()}>
         <form onSubmit={handleSubmit}>
-          {error && <div className="error-banner">{error}</div>}
-          <label className="field-label" htmlFor="person-name-input">
-            Name
-          </label>
-          <input
-            id="person-name-input"
-            type="text"
-            className="text-input"
-            placeholder="Enter name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            autoFocus
-          />
-
-          <div className="modal-footer">
-            <button type="button" className="btn-secondary" onClick={onClose}>
-              Cancel
-            </button>
-            <button type="submit" className="btn-primary" disabled={submitting}>
+          <div className="spotlight-row">
+            <span className="spotlight-icon" aria-hidden="true">
+              <UserPlus size={19} />
+            </span>
+            <input
+              id="person-name-input"
+              type="text"
+              className="spotlight-input"
+              placeholder="Enter person's name..."
+              aria-label="Person name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              autoFocus
+            />
+            <button type="submit" className="spotlight-submit" disabled={submitting}>
               {submitting ? 'Adding...' : 'Add'}
             </button>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={onClose}
+              aria-label="Close"
+            >
+              <X size={18} />
+            </button>
           </div>
+          {error && <div className="spotlight-error">{error}</div>}
         </form>
       </div>
     </div>

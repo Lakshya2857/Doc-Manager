@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ChevronDown,
+  ChevronRight,
   Download,
   FileText,
   Image as ImageIcon,
@@ -14,6 +15,7 @@ import {
   Sun,
   Trash2,
   Upload,
+  UserPlus,
   X,
 } from 'lucide-react';
 import {
@@ -522,10 +524,10 @@ export default function App() {
               {error && <div className="error-banner">{error}</div>}
 
               {!selectedPerson ? (
-                <div key="home" className="view-stage">
+                <div key="home" className="view-stage home-stage">
                   <div className="controls-row">
                     <div className="search-box">
-                      <Search size={18} className="search-icon" />
+                      <Search size={17} className="search-icon" />
                       <input
                         type="text"
                         className="search-input"
@@ -550,49 +552,59 @@ export default function App() {
                       className="btn-primary"
                       onClick={() => setShowAddPerson(true)}
                     >
-                      <Plus size={19} />
+                      <Plus size={18} />
                       <span>Add Person</span>
                     </button>
                   </div>
 
                   {filteredPeople.length > 0 ? (
-                    <div className="people-grid">
+                    <div className="people-list-panel">
                       {filteredPeople.map((person, idx) => (
                         <div
                           key={person._id}
-                          className="person-card"
+                          className="person-row"
                           style={{ '--i': idx }}
                         >
                           <button
                             type="button"
-                            className="person-open-btn"
+                            className="person-row-main"
                             onClick={() => openPerson(person)}
                             disabled={busy}
                           >
-                            <span className="person-avatar">
+                            <span className="person-row-avatar">
                               {person.name.charAt(0).toUpperCase()}
                             </span>
                             <span className="person-name">{person.name}</span>
                           </button>
 
-                          <div className="doc-actions">
+                          <div className="person-row-right">
+                            <div className="person-row-actions">
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                onClick={() => setRenameTarget({ type: 'person', person })}
+                                title="Rename person"
+                                aria-label={`Rename ${person.name}`}
+                              >
+                                <Pencil size={15} />
+                              </button>
+                              <button
+                                type="button"
+                                className="icon-btn danger"
+                                onClick={() => handleDeletePerson(person)}
+                                title="Delete person"
+                                aria-label={`Delete ${person.name}`}
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </div>
                             <button
                               type="button"
-                              className="icon-btn"
-                              onClick={() => setRenameTarget({ type: 'person', person })}
-                              title="Rename person"
-                              aria-label={`Rename ${person.name}`}
+                              className="person-row-chevron"
+                              onClick={() => openPerson(person)}
+                              aria-label={`Open ${person.name}`}
                             >
-                              <Pencil size={16} />
-                            </button>
-                            <button
-                              type="button"
-                              className="icon-btn danger"
-                              onClick={() => handleDeletePerson(person)}
-                              title="Delete person"
-                              aria-label={`Delete ${person.name}`}
-                            >
-                              <Trash2 size={17} />
+                              <ChevronRight size={18} />
                             </button>
                           </div>
                         </div>
@@ -600,9 +612,19 @@ export default function App() {
                     </div>
                   ) : (
                     !homeSearch && (
-                      <div className="empty-state">
-                        Click <strong>+ Add Person</strong> to get started.
-                      </div>
+                      <button
+                        type="button"
+                        className="empty-state-btn"
+                        onClick={() => setShowAddPerson(true)}
+                      >
+                        <span className="empty-state-icon">
+                          <UserPlus size={20} />
+                        </span>
+                        <span className="empty-state-title">Add your first person</span>
+                        <span className="empty-state-sub">
+                          Tap here to create a personal document folder
+                        </span>
+                      </button>
                     )
                   )}
 
@@ -615,21 +637,30 @@ export default function App() {
                       {homeDocResults.length > 0 && (
                         <>
                           <div className="search-section-label">Documents</div>
-                          <div className="search-doc-list">
-                            {homeDocResults.map((doc) => (
-                                <div key={doc._id} className="doc-item">
+                          <div className="people-list-panel">
+                            {homeDocResults.map((doc) => {
+                              const pdf = isPdfDoc(doc);
+                              return (
+                                <div key={doc._id} className="person-row">
                                   <button
                                     type="button"
-                                    className="doc-open-btn"
+                                    className="person-row-main"
                                     onClick={() => setPreviewDoc(doc)}
                                   >
-                                    <FileText size={18} color="var(--brand-blue)" />
-                                    <div style={{ minWidth: 0 }}>
-                                      <div className="doc-title">{doc.title}</div>
-                                      <div className="search-doc-meta">
-                                        {doc.personId?.name || 'Unknown'}
-                                      </div>
-                                    </div>
+                                    <span className="doc-file-badge">
+                                      {pdf ? (
+                                        <FileText size={16} />
+                                      ) : (
+                                        <ImageIcon size={16} />
+                                      )}
+                                    </span>
+                                    <span className="doc-info-col">
+                                      <span className="doc-title">{doc.title}</span>
+                                      <span className="search-doc-meta">
+                                        {doc.personId?.name || 'Unknown'} ·{' '}
+                                        {pdf ? 'PDF' : 'IMAGE'}
+                                      </span>
+                                    </span>
                                   </button>
                                   <div className="doc-actions">
                                     <button
@@ -660,7 +691,8 @@ export default function App() {
                                     </button>
                                   </div>
                                 </div>
-                              ))}
+                              );
+                            })}
                           </div>
                         </>
                       )}
