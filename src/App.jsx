@@ -4,6 +4,7 @@ import {
   ChevronDown,
   Download,
   FileText,
+  Image as ImageIcon,
   Lock,
   LogOut,
   Moon,
@@ -12,6 +13,7 @@ import {
   Search,
   Sun,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import {
@@ -48,6 +50,14 @@ const SESSION_PERSON_KEY = 'doc_active_person_id';
 function normalizeCategory(cat) {
   if (!cat || cat.toLowerCase() === 'aadhar') return 'Aadhar Card';
   return cat;
+}
+
+function isPdfDoc(doc) {
+  return (
+    doc?.mimeType?.includes('pdf') ||
+    doc?.originalName?.toLowerCase().endsWith('.pdf') ||
+    doc?.fileUrl?.toLowerCase().endsWith('.pdf')
+  );
 }
 
 function readInitialUser() {
@@ -661,11 +671,16 @@ export default function App() {
                 <div key={selectedPerson._id} className="view-stage">
                   <div className="person-header">
                     <button type="button" className="back-btn" onClick={goHome}>
-                      <ArrowLeft size={17} />
+                      <ArrowLeft size={16} />
                       <span>Back</span>
                     </button>
 
-                    <h1 className="person-title">{selectedPerson.name}</h1>
+                    <div className="person-identity">
+                      <span className="person-avatar">
+                        {selectedPerson.name.charAt(0).toUpperCase()}
+                      </span>
+                      <h1 className="person-title">{selectedPerson.name}</h1>
+                    </div>
                   </div>
 
                   <div className="controls-row">
@@ -727,6 +742,7 @@ export default function App() {
                                 className={`col-chevron ${isCollapsed ? 'rotated' : ''}`}
                               />
                               <h2 className="doc-column-title">{sectionName}</h2>
+                              <span className="col-count-pill">{colDocs.length}</span>
                             </button>
 
                             <div className="doc-column-actions">
@@ -771,7 +787,9 @@ export default function App() {
                             <div className="col-collapse-inner">
                               {colDocs.length > 0 ? (
                                 <div className="doc-list">
-                                  {colDocs.map((doc, docIdx) => (
+                                  {colDocs.map((doc, docIdx) => {
+                                    const pdf = isPdfDoc(doc);
+                                    return (
                                       <div
                                         key={doc._id}
                                         className="doc-item"
@@ -782,8 +800,19 @@ export default function App() {
                                           className="doc-open-btn"
                                           onClick={() => setPreviewDoc(doc)}
                                         >
-                                          <FileText size={18} color="#51afe3" />
-                                          <span className="doc-title">{doc.title}</span>
+                                          <span className="doc-file-badge">
+                                            {pdf ? (
+                                              <FileText size={16} />
+                                            ) : (
+                                              <ImageIcon size={16} />
+                                            )}
+                                          </span>
+                                          <span className="doc-info-col">
+                                            <span className="doc-title">{doc.title}</span>
+                                            <span className="doc-type-sub">
+                                              {pdf ? 'PDF' : 'IMAGE'}
+                                            </span>
+                                          </span>
                                         </button>
                                         <div className="doc-actions">
                                           <button
@@ -817,10 +846,18 @@ export default function App() {
                                           </button>
                                         </div>
                                       </div>
-                                    ))}
+                                    );
+                                  })}
                                 </div>
                               ) : (
-                                <div className="column-empty">No documents</div>
+                                <button
+                                  type="button"
+                                  className="column-empty-btn"
+                                  onClick={() => setUploadCategory(sectionName)}
+                                >
+                                  <Upload size={16} />
+                                  <span>Upload to {sectionName}</span>
+                                </button>
                               )}
                             </div>
                           </div>

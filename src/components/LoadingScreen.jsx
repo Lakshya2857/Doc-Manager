@@ -7,7 +7,7 @@ export default function LoadingScreen({ onDone }) {
   const [fadeOut, setFadeOut] = useState(false);
 
   useEffect(() => {
-    const duration = 900;
+    const duration = 650;
     const start = performance.now();
     let frameId;
     let timerId;
@@ -25,8 +25,8 @@ export default function LoadingScreen({ onDone }) {
         setProgress(100);
         timerId = setTimeout(() => {
           setFadeOut(true);
-          setTimeout(onDone, 340);
-        }, 120);
+          setTimeout(onDone, 300);
+        }, 80);
       }
     };
 
