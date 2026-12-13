@@ -11,15 +11,20 @@ function isCloudinaryConfigured() {
   );
 }
 
-if (isCloudinaryConfigured()) {
+function ensureConfigured() {
+  if (!isCloudinaryConfigured()) return false;
   cloudinary.config({
     cloud_name: process.env.CLOUDINARY_CLOUD_NAME.trim(),
     api_key: process.env.CLOUDINARY_API_KEY.trim(),
     api_secret: process.env.CLOUDINARY_API_SECRET.trim(),
   });
+  return true;
 }
 
+ensureConfigured();
+
 function uploadToCloudinary(buffer, options = {}) {
+  ensureConfigured();
   return new Promise((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream(
       {
@@ -37,7 +42,7 @@ function uploadToCloudinary(buffer, options = {}) {
 }
 
 async function deleteFromCloudinary(publicId, resourceType = 'image') {
-  if (!publicId || !isCloudinaryConfigured()) return;
+  if (!publicId || !ensureConfigured()) return;
   try {
     await cloudinary.uploader.destroy(publicId, {
       resource_type: resourceType || 'image',
