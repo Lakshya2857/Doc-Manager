@@ -1088,24 +1088,12 @@ input {
   }
 }
 
-.modal-card.preview-card {
-  width: min(880px, 100%);
-  max-height: 90vh;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
 .modal-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 16px;
-}
-
-.modal-card.preview-card .modal-header {
-  margin-bottom: 0;
 }
 
 .modal-title {
@@ -1247,30 +1235,79 @@ input {
   gap: 10px;
 }
 
-.preview-body {
+/* Full-Screen Document Viewer */
+.preview-fullscreen {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  z-index: 120;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  animation: viewEnter 0.2s var(--ease-spring);
+}
+
+.preview-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--border);
+  background: var(--topbar-bg);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  flex-shrink: 0;
+}
+
+.preview-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
   flex: 1;
-  min-height: 300px;
-  max-height: 68vh;
+}
+
+.preview-title {
+  font-family: var(--font-display);
+  font-size: 1.08rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.preview-fullscreen-body {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
   overflow: auto;
-  border-radius: 14px;
   background: var(--surface-subtle);
-  border: 1px solid var(--border);
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 12px;
 }
 
-.preview-img {
+.preview-img-full {
   max-width: 100%;
-  max-height: 66vh;
+  max-height: 100%;
+  width: auto;
+  height: auto;
   object-fit: contain;
   display: block;
+  border-radius: 8px;
 }
 
-.preview-pdf {
+.preview-pdf-full {
   width: 100%;
-  height: 66vh;
+  height: 100%;
   border: none;
+  border-radius: 10px;
+  background: #ffffff;
 }
 
 .error-banner {
@@ -1757,20 +1794,12 @@ input {
     border-radius: 18px;
   }
 
-  .modal-card.preview-card {
-    max-height: 92vh;
+  .preview-topbar {
+    padding: 10px 12px;
   }
 
-  .preview-body {
-    max-height: 62vh;
-  }
-
-  .preview-img {
-    max-height: 60vh;
-  }
-
-  .preview-pdf {
-    height: 60vh;
+  .preview-fullscreen-body {
+    padding: 6px;
   }
 
   .modal-footer {
