@@ -49,7 +49,7 @@ if (fs.existsSync(path.join(distDir, 'index.html'))) {
 app.use((err, req, res, next) => {
   console.error(err);
   if (err.code === 'LIMIT_FILE_SIZE') {
-    return res.status(400).json({ error: 'File size must be under 15 MB' });
+    return res.status(400).json({ error: 'File size must be under 20 MB' });
   }
   res.status(err.status || 500).json({ error: err.message || 'Server error' });
 });

@@ -20,7 +20,7 @@ const router = express.Router();
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 15 * 1024 * 1024 },
+  limits: { fileSize: 20 * 1024 * 1024 },
 });
 
 function escapeRegex(value) {
@@ -395,7 +395,107 @@ router.get('/documents/search', async (req, res, next) => {
   }
 });
 
-// Upload a document for a person
+// Generate signed Cloudinary upload params so files up to 20 MB upload directly
+router.post('/people/:id/documents/signature', async (req, res, next) => {
+  try {
+    if (!isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid person ID' });
+    }
+    const person = await Person.findOne({
+      _id: req.params.id,
+      userId: req.user.uid,
+    }).lean();
+    if (!person) {
+      return res.status(404).json({ error: 'Person not found' });
+    }
+    if (!isCloudinaryConfigured()) {
+      return res.json({ enabled: false });
+    }
+
+    const { cloudinary } = require('../config/cloudinary');
+    const timestamp = Math.round(Date.now() / 1000);
+    const folder = `doc-manager/${req.user.uid}/${person._id}`;
+    const signature = cloudinary.utils.api_sign_request(
+      { timestamp, folder },
+      process.env.CLOUDINARY_API_SECRET.trim()
+    );
+
+    return res.json({
+      enabled: true,
+      cloudName: process.env.CLOUDINARY_CLOUD_NAME.trim(),
+      apiKey: process.env.CLOUDINARY_API_KEY.trim(),
+      timestamp,
+      signature,
+      folder,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Save document metadata in MongoDB after direct Cloudinary upload
+router.post('/people/:id/documents/record', async (req, res, next) => {
+  try {
+    if (!isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid person ID' });
+    }
+    const person = await Person.findOne({
+      _id: req.params.id,
+      userId: req.user.uid,
+    });
+    if (!person) {
+      return res.status(404).json({ error: 'Person not found' });
+    }
+
+    const category = (req.body.category || '').trim() || 'Aadhar Card';
+    const originalName = String(req.body.originalName || '').trim();
+    const title =
+      (req.body.title || '').trim() ||
+      originalName.replace(/\.[^/.]+$/, '') ||
+      category;
+    const fileUrl = String(req.body.fileUrl || '').trim();
+
+    if (!fileUrl) {
+      return res.status(400).json({ error: 'fileUrl is required' });
+    }
+
+    if (!Array.isArray(person.sections) || person.sections.length === 0) {
+      await Person.updateOne(
+        { _id: person._id },
+        { $set: { sections: ['Aadhar Card'] } }
+      );
+    }
+    if (
+      !Array.isArray(person.sections) ||
+      !person.sections.some((s) => s.toLowerCase() === category.toLowerCase())
+    ) {
+      await Person.updateOne(
+        { _id: person._id },
+        { $addToSet: { sections: category } }
+      );
+    }
+
+    const created = await Document.create({
+      userId: req.user.uid,
+      personId: person._id,
+      category,
+      title,
+      fileUrl,
+      cloudinaryPublicId: String(req.body.cloudinaryPublicId || ''),
+      cloudinaryResourceType: String(req.body.cloudinaryResourceType || 'image'),
+      mimeType: String(req.body.mimeType || 'application/octet-stream'),
+      originalName: originalName || title,
+    });
+
+    const clean = created.toObject();
+    delete clean.fileData;
+    return res.status(201).json(clean);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Upload a document for a person (fallback / small direct server upload)
 router.post('/people/:id/documents', upload.single('file'), async (req, res, next) => {
   try {
     if (!isValidObjectId(req.params.id)) {

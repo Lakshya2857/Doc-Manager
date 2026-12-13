@@ -47,7 +47,7 @@ async function request(path, options = {}) {
   if (!res.ok) {
     const fallbackMessage =
       res.status === 413
-        ? 'File is too large for server upload (max 4 MB).'
+        ? 'File is too large for server upload (max 20 MB).'
         : `Request failed (${res.status})`;
     const err = new Error(data.error || fallbackMessage);
     err.status = res.status;
@@ -132,7 +132,51 @@ export function renamePersonSection(personId, oldName, newName) {
   });
 }
 
-export function uploadDocument(personId, { file, category, title }) {
+const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
+
+export async function uploadDocument(personId, { file, category, title }) {
+  if (file && file.size > MAX_UPLOAD_BYTES) {
+    throw new Error('File size must be under 20 MB.');
+  }
+
+  const sig = await request(`/people/${personId}/documents/signature`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+  });
+
+  if (sig && sig.enabled) {
+    const cldForm = new FormData();
+    cldForm.append('file', file);
+    cldForm.append('api_key', sig.apiKey);
+    cldForm.append('timestamp', String(sig.timestamp));
+    cldForm.append('signature', sig.signature);
+    cldForm.append('folder', sig.folder);
+
+    const cldRes = await fetch(
+      `https://api.cloudinary.com/v1_1/${sig.cloudName}/auto/upload`,
+      { method: 'POST', body: cldForm }
+    );
+    const cldData = await cldRes.json().catch(() => ({}));
+    if (!cldRes.ok) {
+      throw new Error(cldData.error?.message || 'Cloudinary upload failed');
+    }
+
+    return request(`/people/${personId}/documents/record`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        category,
+        title,
+        fileUrl: cldData.secure_url,
+        cloudinaryPublicId: cldData.public_id,
+        cloudinaryResourceType: cldData.resource_type || 'image',
+        mimeType: file.type || 'application/octet-stream',
+        originalName: file.name || title,
+      }),
+    });
+  }
+
   const formData = new FormData();
   formData.append('file', file);
   formData.append('category', category);
