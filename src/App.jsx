@@ -266,19 +266,30 @@ export default function App() {
 
   const uploadBatchFast = async (personId, entries, category, onProgress) => {
     let completed = 0;
+    let nextIdx = 0;
     const total = entries.length;
-    const tasks = entries.map(async (entry) => {
-      const optimizedFile = await compressImageIfNeeded(entry.file);
-      const created = await uploadDocument(personId, {
-        file: optimizedFile,
-        category,
-        title: entry.title,
-      });
-      completed += 1;
-      if (onProgress) onProgress(completed, total);
-      return created;
-    });
-    return Promise.all(tasks);
+    const results = new Array(total);
+    const workerCount = Math.min(2, total);
+
+    const runWorker = async () => {
+      while (nextIdx < total) {
+        const currentIdx = nextIdx;
+        nextIdx += 1;
+        const entry = entries[currentIdx];
+        const optimizedFile = await compressImageIfNeeded(entry.file);
+        const created = await uploadDocument(personId, {
+          file: optimizedFile,
+          category,
+          title: entry.title,
+        });
+        results[currentIdx] = created;
+        completed += 1;
+        if (onProgress) onProgress(completed, total);
+      }
+    };
+
+    await Promise.all(Array.from({ length: workerCount }, runWorker));
+    return results;
   };
 
   const handleAddDocumentSection = async ({ name, files = [], onProgress }) => {

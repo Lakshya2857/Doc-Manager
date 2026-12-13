@@ -1,12 +1,44 @@
+function loadImageElement(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      resolve(img);
+    };
+    img.onerror = (err) => {
+      URL.revokeObjectURL(url);
+      reject(err);
+    };
+    img.src = url;
+  });
+}
+
+async function renderScaledJpeg(source, srcWidth, srcHeight, maxDim, quality) {
+  let width = srcWidth;
+  let height = srcHeight;
+  if (width > maxDim || height > maxDim) {
+    const scale = Math.min(maxDim / width, maxDim / height);
+    width = Math.max(1, Math.round(width * scale));
+    height = Math.max(1, Math.round(height * scale));
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.drawImage(source, 0, 0, width, height);
+  return new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
+}
+
 /**
- * Compresses large images (JPG/PNG/WebP) client-side before upload so phone photos
- * upload rapidly and stay well below serverless payload limits while keeping text crisp.
+ * Compresses large images client-side so phone photos upload fast and fit
+ * comfortably within serverless request limits while keeping text crisp.
  */
 export async function compressImageIfNeeded(file) {
   if (!file || !file.type || !file.type.startsWith('image/')) {
     return file;
   }
-  // Skip tiny images (< 300 KB) or SVGs/GIFs
   if (
     file.size < 300 * 1024 ||
     file.type === 'image/svg+xml' ||
@@ -15,32 +47,36 @@ export async function compressImageIfNeeded(file) {
     return file;
   }
 
+  let bitmap = null;
   try {
-    const bitmap = await createImageBitmap(file);
-    const maxDim = 1800;
-    let { width, height } = bitmap;
+    let source;
+    let srcW;
+    let srcH;
 
-    if (width > maxDim || height > maxDim) {
-      const scale = Math.min(maxDim / width, maxDim / height);
-      width = Math.round(width * scale);
-      height = Math.round(height * scale);
+    if (typeof createImageBitmap === 'function') {
+      try {
+        bitmap = await createImageBitmap(file);
+        source = bitmap;
+        srcW = bitmap.width;
+        srcH = bitmap.height;
+      } catch {
+        const img = await loadImageElement(file);
+        source = img;
+        srcW = img.naturalWidth || img.width;
+        srcH = img.naturalHeight || img.height;
+      }
+    } else {
+      const img = await loadImageElement(file);
+      source = img;
+      srcW = img.naturalWidth || img.width;
+      srcH = img.naturalHeight || img.height;
     }
 
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      bitmap.close();
-      return file;
+    let blob = await renderScaledJpeg(source, srcW, srcH, 1800, 0.82);
+    // Second pass if image is still above 3.2 MB
+    if (blob && blob.size > 3.2 * 1024 * 1024) {
+      blob = await renderScaledJpeg(source, srcW, srcH, 1280, 0.68);
     }
-    ctx.drawImage(bitmap, 0, 0, width, height);
-    bitmap.close();
-
-    const targetType = 'image/jpeg';
-    const blob = await new Promise((resolve) =>
-      canvas.toBlob(resolve, targetType, 0.82)
-    );
 
     if (!blob || blob.size >= file.size) {
       return file;
@@ -48,10 +84,14 @@ export async function compressImageIfNeeded(file) {
 
     const baseName = file.name.replace(/\.[^/.]+$/, '') || 'image';
     return new File([blob], `${baseName}.jpg`, {
-      type: targetType,
+      type: 'image/jpeg',
       lastModified: file.lastModified,
     });
   } catch {
     return file;
+  } finally {
+    if (bitmap && typeof bitmap.close === 'function') {
+      bitmap.close();
+    }
   }
 }

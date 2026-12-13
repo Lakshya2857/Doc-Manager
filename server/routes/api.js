@@ -419,14 +419,24 @@ router.post('/people/:id/documents', upload.single('file'), async (req, res, nex
       category;
 
     if (!Array.isArray(person.sections) || person.sections.length === 0) {
-      person.sections = ['Aadhar Card'];
+      await Person.updateOne(
+        { _id: person._id },
+        { $set: { sections: ['Aadhar Card'] } }
+      );
     }
-    if (!person.sections.some((s) => s.toLowerCase() === category.toLowerCase())) {
-      person.sections.push(category);
-      await person.save();
+    if (
+      !Array.isArray(person.sections) ||
+      !person.sections.some((s) => s.toLowerCase() === category.toLowerCase())
+    ) {
+      await Person.updateOne(
+        { _id: person._id },
+        { $addToSet: { sections: category } }
+      );
     }
 
+    const docId = new mongoose.Types.ObjectId();
     const docPayload = {
+      _id: docId,
       userId: req.user.uid,
       personId: person._id,
       category,
@@ -451,9 +461,8 @@ router.post('/people/:id/documents', upload.single('file'), async (req, res, nex
     }
 
     docPayload.fileData = req.file.buffer;
+    docPayload.fileUrl = `/api/documents/${docId}/file`;
     const created = await Document.create(docPayload);
-    created.fileUrl = `/api/documents/${created._id}/file`;
-    await created.save();
     const clean = created.toObject();
     delete clean.fileData;
     return res.status(201).json(clean);

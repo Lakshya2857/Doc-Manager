@@ -37,9 +37,19 @@ async function request(path, options = {}) {
     ...options,
     headers,
   });
-  const data = await res.json().catch(() => ({}));
+  const text = await res.text();
+  let data = {};
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    data = {};
+  }
   if (!res.ok) {
-    const err = new Error(data.error || 'Request failed');
+    const fallbackMessage =
+      res.status === 413
+        ? 'File is too large for server upload (max 4 MB).'
+        : `Request failed (${res.status})`;
+    const err = new Error(data.error || fallbackMessage);
     err.status = res.status;
     throw err;
   }
