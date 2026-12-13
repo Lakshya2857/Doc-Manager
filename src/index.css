@@ -128,21 +128,48 @@ input {
   position: fixed;
   inset: 0;
   z-index: 9999;
-  background-color: #51afe3;
-  color: #000000;
+  background-color: var(--bg);
+  color: var(--text);
   display: flex;
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  transition: opacity 0.52s var(--ease-spring), transform 0.52s var(--ease-spring),
-    visibility 0.52s ease;
+  transition: opacity 0.38s var(--ease-spring), transform 0.38s var(--ease-spring),
+    visibility 0.38s ease;
 }
 
 .loading-screen.fade-out {
   opacity: 0;
-  transform: scale(1.06);
+  transform: scale(1.03);
   visibility: hidden;
   pointer-events: none;
+}
+
+.loading-aura {
+  position: absolute;
+  width: min(440px, 85vw);
+  height: min(440px, 85vw);
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(81, 175, 227, 0.24) 0%,
+    rgba(81, 175, 227, 0.06) 48%,
+    transparent 72%
+  );
+  filter: blur(22px);
+  animation: auraBreathe 2.8s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+
+@keyframes auraBreathe {
+  from {
+    transform: scale(0.92);
+    opacity: 0.72;
+  }
+  to {
+    transform: scale(1.12);
+    opacity: 1;
+  }
 }
 
 .loading-rings {
@@ -154,41 +181,70 @@ input {
   pointer-events: none;
 }
 
+.loading-orbit {
+  position: absolute;
+  border-radius: 50%;
+  border: 1.5px solid transparent;
+  border-top-color: var(--brand-blue);
+  border-right-color: rgba(81, 175, 227, 0.35);
+}
+
+.loading-orbit.orbit-1 {
+  width: 260px;
+  height: 260px;
+  animation: orbitSpin 2.4s linear infinite;
+}
+
+.loading-orbit.orbit-2 {
+  width: 340px;
+  height: 340px;
+  border-top-color: rgba(81, 175, 227, 0.55);
+  border-left-color: rgba(81, 175, 227, 0.22);
+  border-right-color: transparent;
+  animation: orbitSpinReverse 3.6s linear infinite;
+}
+
+@keyframes orbitSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes orbitSpinReverse {
+  to {
+    transform: rotate(-360deg);
+  }
+}
+
 .loading-ring {
   position: absolute;
   border-radius: 50%;
-  border: 1.5px solid rgba(0, 0, 0, 0.14);
-  animation: ringPulse 2.6s var(--ease-spring) infinite;
+  border: 1px solid rgba(81, 175, 227, 0.22);
+  animation: ringPulse 2.4s var(--ease-spring) infinite;
 }
 
 .loading-ring.ring-1 {
-  width: 240px;
-  height: 240px;
+  width: 220px;
+  height: 220px;
 }
 
 .loading-ring.ring-2 {
-  width: 380px;
-  height: 380px;
-  animation-delay: 0.45s;
-}
-
-.loading-ring.ring-3 {
-  width: 540px;
-  height: 540px;
-  animation-delay: 0.9s;
+  width: 410px;
+  height: 410px;
+  animation-delay: 0.55s;
 }
 
 @keyframes ringPulse {
   0% {
     transform: scale(0.84);
-    opacity: 0.45;
+    opacity: 0.55;
   }
   70% {
-    transform: scale(1.06);
-    opacity: 0.1;
+    transform: scale(1.08);
+    opacity: 0.14;
   }
   100% {
-    transform: scale(1.12);
+    transform: scale(1.16);
     opacity: 0;
   }
 }
@@ -198,14 +254,48 @@ input {
   z-index: 2;
   text-align: center;
   width: min(340px, 84vw);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.loading-logo-mark {
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  background: var(--brand-blue-soft);
+  border: 1px solid rgba(81, 175, 227, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 16px;
+  box-shadow: 0 0 28px rgba(81, 175, 227, 0.25);
+  animation: logoFloat 1.8s var(--ease-spring) infinite alternate;
+}
+
+.loading-logo-core {
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+  background: var(--brand-blue);
+  box-shadow: 0 0 16px var(--brand-blue);
+}
+
+@keyframes logoFloat {
+  from {
+    transform: translateY(0) scale(0.96);
+  }
+  to {
+    transform: translateY(-4px) scale(1.04);
+  }
 }
 
 .loading-title {
-  font-size: clamp(2.1rem, 5.5vw, 3rem);
+  font-size: clamp(2rem, 5.2vw, 2.85rem);
   font-weight: 700;
   letter-spacing: -0.04em;
-  color: #000000;
-  margin-bottom: 14px;
+  color: var(--text);
+  margin-bottom: 12px;
   display: inline-flex;
   justify-content: center;
 }
@@ -213,8 +303,8 @@ input {
 .loading-char {
   display: inline-block;
   opacity: 0;
-  transform: translateY(18px) scale(0.92);
-  animation: charReveal 0.55s var(--ease-spring) forwards;
+  transform: translateY(16px) scale(0.92);
+  animation: charReveal 0.48s var(--ease-spring) forwards;
 }
 
 @keyframes charReveal {
@@ -225,17 +315,22 @@ input {
 }
 
 .loading-percent {
-  font-size: 1.5rem;
+  font-size: 1.55rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  color: #000000;
+  color: var(--text);
   margin-bottom: 12px;
+}
+
+.loading-percent-unit {
+  color: var(--brand-blue);
+  margin-left: 2px;
 }
 
 .loading-bar-track {
   width: 100%;
   height: 5px;
-  background: rgba(0, 0, 0, 0.16);
+  background: var(--border);
   border-radius: 999px;
   overflow: hidden;
   position: relative;
@@ -243,8 +338,9 @@ input {
 
 .loading-bar-fill {
   height: 100%;
-  background: #000000;
+  background: linear-gradient(90deg, #3c9fd6, #51afe3, #8bd3f8);
   border-radius: 999px;
+  box-shadow: 0 0 14px var(--brand-glow);
   transition: width 0.05s linear;
   position: relative;
 }
@@ -255,8 +351,8 @@ input {
   top: 0;
   right: 0;
   bottom: 0;
-  width: 40px;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55));
+  width: 44px;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.75));
 }
 
 /* App Shell */
