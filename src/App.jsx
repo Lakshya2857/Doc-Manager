@@ -20,7 +20,7 @@ import {
   deleteDocument,
   deletePerson,
   deletePersonSection,
-  getDocumentFileUrl,
+  downloadDocumentFile,
   getPeople,
   getPersonDetails,
   renameDocument,
@@ -606,9 +606,7 @@ export default function App() {
                         <>
                           <div className="search-section-label">Documents</div>
                           <div className="search-doc-list">
-                            {homeDocResults.map((doc) => {
-                              const downloadHref = getDocumentFileUrl(doc, true);
-                              return (
+                            {homeDocResults.map((doc) => (
                                 <div key={doc._id} className="doc-item">
                                   <button
                                     type="button"
@@ -633,16 +631,15 @@ export default function App() {
                                     >
                                       <Pencil size={15} />
                                     </button>
-                                    <a
-                                      href={downloadHref}
-                                      download={doc.originalName || doc.title}
-                                      target="_blank"
-                                      rel="noreferrer"
+                                    <button
+                                      type="button"
                                       className="icon-btn"
+                                      onClick={() => downloadDocumentFile(doc)}
                                       title="Download"
+                                      aria-label={`Download ${doc.title}`}
                                     >
                                       <Download size={16} />
-                                    </a>
+                                    </button>
                                     <button
                                       type="button"
                                       className="icon-btn danger"
@@ -653,8 +650,7 @@ export default function App() {
                                     </button>
                                   </div>
                                 </div>
-                              );
-                            })}
+                              ))}
                           </div>
                         </>
                       )}
@@ -775,9 +771,7 @@ export default function App() {
                             <div className="col-collapse-inner">
                               {colDocs.length > 0 ? (
                                 <div className="doc-list">
-                                  {colDocs.map((doc, docIdx) => {
-                                    const downloadHref = getDocumentFileUrl(doc, true);
-                                    return (
+                                  {colDocs.map((doc, docIdx) => (
                                       <div
                                         key={doc._id}
                                         className="doc-item"
@@ -803,17 +797,15 @@ export default function App() {
                                           >
                                             <Pencil size={15} />
                                           </button>
-                                          <a
-                                            href={downloadHref}
-                                            download={doc.originalName || doc.title}
-                                            target="_blank"
-                                            rel="noreferrer"
+                                          <button
+                                            type="button"
                                             className="icon-btn"
+                                            onClick={() => downloadDocumentFile(doc)}
                                             title="Download"
                                             aria-label={`Download ${doc.title}`}
                                           >
                                             <Download size={16} />
-                                          </a>
+                                          </button>
                                           <button
                                             type="button"
                                             className="icon-btn danger"
@@ -825,8 +817,7 @@ export default function App() {
                                           </button>
                                         </div>
                                       </div>
-                                    );
-                                  })}
+                                    ))}
                                 </div>
                               ) : (
                                 <div className="column-empty">No documents</div>

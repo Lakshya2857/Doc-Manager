@@ -133,10 +133,109 @@ export function renamePersonSection(personId, oldName, newName) {
 }
 
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
+const CLOUDINARY_SAFE_LIMIT = 9 * 1024 * 1024;
+const CHUNK_SIZE = 2 * 1024 * 1024;
+
+async function uploadChunkedDocument(personId, { file, category, title }) {
+  const uploadId =
+    typeof crypto !== 'undefined' && crypto.randomUUID
+      ? crypto.randomUUID()
+      : `${Date.now()}_${Math.random().toString(36).slice(2)}`;
+  const chunkCount = Math.max(1, Math.ceil(file.size / CHUNK_SIZE));
+
+  let nextIndex = 0;
+  const workers = Math.min(2, chunkCount);
+  const runWorker = async () => {
+    while (nextIndex < chunkCount) {
+      const idx = nextIndex;
+      nextIndex += 1;
+      const slice = file.slice(idx * CHUNK_SIZE, (idx + 1) * CHUNK_SIZE);
+      const fd = new FormData();
+      fd.append('uploadId', uploadId);
+      fd.append('index', String(idx));
+      fd.append('chunk', slice, `chunk_${idx}`);
+      await request(`/people/${personId}/documents/chunk`, {
+        method: 'POST',
+        body: fd,
+      });
+    }
+  };
+  await Promise.all(Array.from({ length: workers }, runWorker));
+
+  return request(`/people/${personId}/documents/complete-chunks`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      uploadId,
+      chunkCount,
+      category,
+      title,
+      mimeType: file.type || 'application/octet-stream',
+      originalName: file.name || title,
+    }),
+  });
+}
+
+export async function assembleChunkedDocumentBlobUrl(doc) {
+  const total = doc.chunkCount || 0;
+  if (!total) throw new Error('Chunked document has no chunks');
+  const buffers = new Array(total);
+  let nextIdx = 0;
+  const workers = Math.min(3, total);
+
+  const runWorker = async () => {
+    while (nextIdx < total) {
+      const idx = nextIdx;
+      nextIdx += 1;
+      const headers = authToken ? { Authorization: `Bearer ${authToken}` } : {};
+      const res = await fetch(`${API_BASE}/documents/${doc._id}/chunk/${idx}`, {
+        headers,
+      });
+      if (!res.ok) {
+        throw new Error(`Failed to fetch chunk ${idx + 1}/${total}`);
+      }
+      buffers[idx] = await res.arrayBuffer();
+    }
+  };
+  await Promise.all(Array.from({ length: workers }, runWorker));
+
+  const blob = new Blob(buffers, {
+    type: doc.mimeType || 'application/octet-stream',
+  });
+  return URL.createObjectURL(blob);
+}
+
+export async function downloadDocumentFile(doc) {
+  if (doc.isChunked) {
+    const url = await assembleChunkedDocumentBlobUrl(doc);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = doc.originalName || doc.title || 'document';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    return;
+  }
+  const href = getDocumentFileUrl(doc, true);
+  const a = document.createElement('a');
+  a.href = href;
+  a.download = doc.originalName || doc.title || 'document';
+  a.target = '_blank';
+  a.rel = 'noreferrer';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
 
 export async function uploadDocument(personId, { file, category, title }) {
   if (file && file.size > MAX_UPLOAD_BYTES) {
     throw new Error('File size must be under 20 MB.');
+  }
+
+  // Files > 9 MB (or > 4 MB when Cloudinary disabled) use 2 MB chunked upload
+  if (file && file.size > CLOUDINARY_SAFE_LIMIT) {
+    return uploadChunkedDocument(personId, { file, category, title });
   }
 
   const sig = await request(`/people/${personId}/documents/signature`, {
@@ -159,7 +258,11 @@ export async function uploadDocument(personId, { file, category, title }) {
     );
     const cldData = await cldRes.json().catch(() => ({}));
     if (!cldRes.ok) {
-      throw new Error(cldData.error?.message || 'Cloudinary upload failed');
+      const msg = cldData.error?.message || 'Cloudinary upload failed';
+      if (msg.toLowerCase().includes('too large')) {
+        return uploadChunkedDocument(personId, { file, category, title });
+      }
+      throw new Error(msg);
     }
 
     return request(`/people/${personId}/documents/record`, {
@@ -175,6 +278,10 @@ export async function uploadDocument(personId, { file, category, title }) {
         originalName: file.name || title,
       }),
     });
+  }
+
+  if (file && file.size > 3.5 * 1024 * 1024) {
+    return uploadChunkedDocument(personId, { file, category, title });
   }
 
   const formData = new FormData();

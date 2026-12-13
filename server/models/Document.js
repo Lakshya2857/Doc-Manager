@@ -50,6 +50,18 @@ const documentSchema = new mongoose.Schema(
       type: Buffer,
       select: false,
     },
+    isChunked: {
+      type: Boolean,
+      default: false,
+    },
+    chunkUploadId: {
+      type: String,
+      default: '',
+    },
+    chunkCount: {
+      type: Number,
+      default: 0,
+    },
   },
   { timestamps: true }
 );

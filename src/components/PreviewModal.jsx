@@ -1,7 +1,52 @@
+import { useEffect, useState } from 'react';
 import { Download, Trash2, X } from 'lucide-react';
-import { getDocumentFileUrl } from '../api';
+import {
+  assembleChunkedDocumentBlobUrl,
+  downloadDocumentFile,
+  getDocumentFileUrl,
+} from '../api';
 
 export default function PreviewModal({ doc, onClose, onDelete }) {
+  const [chunkBlobUrl, setChunkBlobUrl] = useState('');
+  const [loadingChunks, setLoadingChunks] = useState(false);
+  const [chunkError, setChunkError] = useState('');
+
+  useEffect(() => {
+    if (!doc || !doc.isChunked) {
+      setChunkBlobUrl('');
+      setLoadingChunks(false);
+      setChunkError('');
+      return undefined;
+    }
+
+    let cancelled = false;
+    let createdUrl = '';
+    setLoadingChunks(true);
+    setChunkError('');
+
+    assembleChunkedDocumentBlobUrl(doc)
+      .then((url) => {
+        if (cancelled) {
+          URL.revokeObjectURL(url);
+          return;
+        }
+        createdUrl = url;
+        setChunkBlobUrl(url);
+        setLoadingChunks(false);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setChunkError(err.message || 'Could not load document');
+          setLoadingChunks(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      if (createdUrl) URL.revokeObjectURL(createdUrl);
+    };
+  }, [doc]);
+
   if (!doc) return null;
 
   const isPdf =
@@ -9,8 +54,7 @@ export default function PreviewModal({ doc, onClose, onDelete }) {
     doc.originalName?.toLowerCase().endsWith('.pdf') ||
     doc.fileUrl?.toLowerCase().endsWith('.pdf');
 
-  const fileSrc = getDocumentFileUrl(doc, false);
-  const downloadHref = getDocumentFileUrl(doc, true);
+  const fileSrc = doc.isChunked ? chunkBlobUrl : getDocumentFileUrl(doc, false);
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -18,17 +62,15 @@ export default function PreviewModal({ doc, onClose, onDelete }) {
         <div className="modal-header">
           <h2 className="modal-title">{doc.title}</h2>
           <div className="doc-actions">
-            <a
-              href={downloadHref}
-              download={doc.originalName || doc.title}
-              target="_blank"
-              rel="noreferrer"
+            <button
+              type="button"
               className="icon-btn"
+              onClick={() => downloadDocumentFile(doc)}
               title="Download"
               aria-label="Download"
             >
               <Download size={19} />
-            </a>
+            </button>
             <button
               type="button"
               className="icon-btn danger"
@@ -51,7 +93,11 @@ export default function PreviewModal({ doc, onClose, onDelete }) {
         </div>
 
         <div className="preview-body">
-          {isPdf ? (
+          {loadingChunks ? (
+            <div className="column-empty">Loading document...</div>
+          ) : chunkError ? (
+            <div className="error-banner">{chunkError}</div>
+          ) : isPdf ? (
             <iframe className="preview-pdf" src={fileSrc} title={doc.title} />
           ) : (
             <img className="preview-img" src={fileSrc} alt={doc.title} />

@@ -4,6 +4,7 @@ const mongoose = require('mongoose');
 const User = require('../models/User');
 const Person = require('../models/Person');
 const Document = require('../models/Document');
+const FileChunk = require('../models/FileChunk');
 const {
   hashPassword,
   verifyPassword,
@@ -237,6 +238,10 @@ router.delete('/people/:id', async (req, res, next) => {
         .filter((d) => d.cloudinaryPublicId)
         .map((d) => deleteFromCloudinary(d.cloudinaryPublicId, d.cloudinaryResourceType))
     );
+    const chunkIds = docs.map((d) => d.chunkUploadId).filter(Boolean);
+    if (chunkIds.length > 0) {
+      await FileChunk.deleteMany({ uploadId: { $in: chunkIds }, userId: req.user.uid });
+    }
     await Document.deleteMany({ personId: person._id, userId: req.user.uid });
     await person.deleteOne();
     res.json({ deleted: true });
@@ -358,6 +363,10 @@ router.delete('/people/:id/sections', async (req, res, next) => {
         .filter((d) => d.cloudinaryPublicId)
         .map((d) => deleteFromCloudinary(d.cloudinaryPublicId, d.cloudinaryResourceType))
     );
+    const chunkIds = docs.map((d) => d.chunkUploadId).filter(Boolean);
+    if (chunkIds.length > 0) {
+      await FileChunk.deleteMany({ uploadId: { $in: chunkIds }, userId: req.user.uid });
+    }
     await Document.deleteMany({
       personId: person._id,
       userId: req.user.uid,
@@ -571,6 +580,131 @@ router.post('/people/:id/documents', upload.single('file'), async (req, res, nex
   }
 });
 
+// Store a single 2MB file chunk in MongoDB (bypasses Vercel 4.5MB limit & Cloudinary 10MB free cap)
+router.post('/people/:id/documents/chunk', upload.single('chunk'), async (req, res, next) => {
+  try {
+    if (!isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid person ID' });
+    }
+    const uploadId = String(req.body.uploadId || '').trim();
+    const index = Number(req.body.index);
+    if (!uploadId || !Number.isInteger(index) || index < 0 || !req.file) {
+      return res.status(400).json({ error: 'Invalid chunk upload payload' });
+    }
+    await FileChunk.findOneAndUpdate(
+      { uploadId, index, userId: req.user.uid },
+      { userId: req.user.uid, uploadId, index, data: req.file.buffer },
+      { upsert: true, new: true }
+    );
+    res.json({ ok: true, index });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Finalize a chunked document upload (up to 20MB+)
+router.post('/people/:id/documents/complete-chunks', async (req, res, next) => {
+  try {
+    if (!isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid person ID' });
+    }
+    const person = await Person.findOne({
+      _id: req.params.id,
+      userId: req.user.uid,
+    });
+    if (!person) {
+      return res.status(404).json({ error: 'Person not found' });
+    }
+    const uploadId = String(req.body.uploadId || '').trim();
+    const chunkCount = Number(req.body.chunkCount);
+    if (!uploadId || !Number.isInteger(chunkCount) || chunkCount < 1) {
+      return res.status(400).json({ error: 'Invalid chunk metadata' });
+    }
+
+    const storedCount = await FileChunk.countDocuments({
+      uploadId,
+      userId: req.user.uid,
+    });
+    if (storedCount !== chunkCount) {
+      return res.status(400).json({ error: 'Missing file chunks; please retry upload' });
+    }
+
+    const category = (req.body.category || '').trim() || 'Aadhar Card';
+    const originalName = String(req.body.originalName || '').trim();
+    const title =
+      (req.body.title || '').trim() ||
+      originalName.replace(/\.[^/.]+$/, '') ||
+      category;
+
+    if (!Array.isArray(person.sections) || person.sections.length === 0) {
+      await Person.updateOne(
+        { _id: person._id },
+        { $set: { sections: ['Aadhar Card'] } }
+      );
+    }
+    if (
+      !Array.isArray(person.sections) ||
+      !person.sections.some((s) => s.toLowerCase() === category.toLowerCase())
+    ) {
+      await Person.updateOne(
+        { _id: person._id },
+        { $addToSet: { sections: category } }
+      );
+    }
+
+    const created = await Document.create({
+      userId: req.user.uid,
+      personId: person._id,
+      category,
+      title,
+      fileUrl: '',
+      isChunked: true,
+      chunkUploadId: uploadId,
+      chunkCount,
+      mimeType: String(req.body.mimeType || 'application/pdf'),
+      originalName: originalName || title,
+    });
+
+    const clean = created.toObject();
+    delete clean.fileData;
+    return res.status(201).json(clean);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Fetch a single stored chunk for chunked preview/download
+router.get('/documents/:docId/chunk/:index', async (req, res, next) => {
+  try {
+    if (!isValidObjectId(req.params.docId)) {
+      return res.status(400).json({ error: 'Invalid document ID' });
+    }
+    const index = Number(req.params.index);
+    if (!Number.isInteger(index) || index < 0) {
+      return res.status(400).json({ error: 'Invalid chunk index' });
+    }
+    const doc = await Document.findOne({
+      _id: req.params.docId,
+      userId: req.user.uid,
+    }).lean();
+    if (!doc || !doc.isChunked || !doc.chunkUploadId) {
+      return res.status(404).json({ error: 'Chunked document not found' });
+    }
+    const chunk = await FileChunk.findOne({
+      uploadId: doc.chunkUploadId,
+      index,
+      userId: req.user.uid,
+    }).lean();
+    if (!chunk || !chunk.data) {
+      return res.status(404).json({ error: 'Chunk not found' });
+    }
+    res.setHeader('Content-Type', 'application/octet-stream');
+    return res.send(chunk.data.buffer ? Buffer.from(chunk.data.buffer) : chunk.data);
+  } catch (err) {
+    next(err);
+  }
+});
+
 // Serve stored file fallback or redirect to Cloudinary URL
 router.get('/documents/:docId/file', async (req, res, next) => {
   try {
@@ -642,6 +776,12 @@ router.delete('/documents/:docId', async (req, res, next) => {
     }
     if (doc.cloudinaryPublicId) {
       await deleteFromCloudinary(doc.cloudinaryPublicId, doc.cloudinaryResourceType);
+    }
+    if (doc.chunkUploadId) {
+      await FileChunk.deleteMany({
+        uploadId: doc.chunkUploadId,
+        userId: req.user.uid,
+      });
     }
     await doc.deleteOne();
     res.json({ deleted: true });
