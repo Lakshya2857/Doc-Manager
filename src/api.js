@@ -136,6 +136,19 @@ const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 const CLOUDINARY_SAFE_LIMIT = 9 * 1024 * 1024;
 const CHUNK_SIZE = 2 * 1024 * 1024;
 
+async function materializeFile(file) {
+  if (!file || typeof file.arrayBuffer !== 'function') return file;
+  try {
+    const buf = await file.arrayBuffer();
+    return new File([buf], file.name || 'document', {
+      type: file.type || 'application/octet-stream',
+      lastModified: file.lastModified || Date.now(),
+    });
+  } catch {
+    return file;
+  }
+}
+
 async function uploadChunkedDocument(personId, { file, category, title }) {
   const uploadId =
     typeof crypto !== 'undefined' && crypto.randomUUID
@@ -150,14 +163,24 @@ async function uploadChunkedDocument(personId, { file, category, title }) {
       const idx = nextIndex;
       nextIndex += 1;
       const slice = file.slice(idx * CHUNK_SIZE, (idx + 1) * CHUNK_SIZE);
-      const fd = new FormData();
-      fd.append('uploadId', uploadId);
-      fd.append('index', String(idx));
-      fd.append('chunk', slice, `chunk_${idx}`);
-      await request(`/people/${personId}/documents/chunk`, {
-        method: 'POST',
-        body: fd,
-      });
+      let lastErr;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        try {
+          const fd = new FormData();
+          fd.append('uploadId', uploadId);
+          fd.append('index', String(idx));
+          fd.append('chunk', slice, `chunk_${idx}`);
+          await request(`/people/${personId}/documents/chunk`, {
+            method: 'POST',
+            body: fd,
+          });
+          lastErr = null;
+          break;
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+      if (lastErr) throw lastErr;
     }
   };
   await Promise.all(Array.from({ length: workers }, runWorker));
@@ -173,6 +196,17 @@ async function uploadChunkedDocument(personId, { file, category, title }) {
       mimeType: file.type || 'application/octet-stream',
       originalName: file.name || title,
     }),
+  });
+}
+
+async function uploadViaServer(personId, { file, category, title }) {
+  const formData = new FormData();
+  formData.append('file', file, file.name || 'document');
+  formData.append('category', category);
+  if (title) formData.append('title', title);
+  return request(`/people/${personId}/documents`, {
+    method: 'POST',
+    body: formData,
   });
 }
 
@@ -233,65 +267,64 @@ export async function uploadDocument(personId, { file, category, title }) {
     throw new Error('File size must be under 20 MB.');
   }
 
-  // Files > 9 MB (or > 4 MB when Cloudinary disabled) use 2 MB chunked upload
-  if (file && file.size > CLOUDINARY_SAFE_LIMIT) {
-    return uploadChunkedDocument(personId, { file, category, title });
+  // Stabilize Android/iOS content-URI files in memory before async network calls
+  const stableFile = await materializeFile(file);
+
+  // Files > 9 MB use 2 MB same-origin chunked upload
+  if (stableFile && stableFile.size > CLOUDINARY_SAFE_LIMIT) {
+    return uploadChunkedDocument(personId, { file: stableFile, category, title });
   }
 
-  const sig = await request(`/people/${personId}/documents/signature`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({}),
-  });
-
-  if (sig && sig.enabled) {
-    const cldForm = new FormData();
-    cldForm.append('file', file);
-    cldForm.append('api_key', sig.apiKey);
-    cldForm.append('timestamp', String(sig.timestamp));
-    cldForm.append('signature', sig.signature);
-    cldForm.append('folder', sig.folder);
-
-    const cldRes = await fetch(
-      `https://api.cloudinary.com/v1_1/${sig.cloudName}/auto/upload`,
-      { method: 'POST', body: cldForm }
-    );
-    const cldData = await cldRes.json().catch(() => ({}));
-    if (!cldRes.ok) {
-      const msg = cldData.error?.message || 'Cloudinary upload failed';
-      if (msg.toLowerCase().includes('too large')) {
-        return uploadChunkedDocument(personId, { file, category, title });
-      }
-      throw new Error(msg);
-    }
-
-    return request(`/people/${personId}/documents/record`, {
+  let sig = null;
+  try {
+    sig = await request(`/people/${personId}/documents/signature`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        category,
-        title,
-        fileUrl: cldData.secure_url,
-        cloudinaryPublicId: cldData.public_id,
-        cloudinaryResourceType: cldData.resource_type || 'image',
-        mimeType: file.type || 'application/octet-stream',
-        originalName: file.name || title,
-      }),
+      body: JSON.stringify({}),
     });
+  } catch {
+    sig = null;
   }
 
-  if (file && file.size > 3.5 * 1024 * 1024) {
-    return uploadChunkedDocument(personId, { file, category, title });
+  if (sig && sig.enabled) {
+    try {
+      const cldForm = new FormData();
+      cldForm.append('file', stableFile, stableFile.name || 'document');
+      cldForm.append('api_key', sig.apiKey);
+      cldForm.append('timestamp', String(sig.timestamp));
+      cldForm.append('signature', sig.signature);
+      cldForm.append('folder', sig.folder);
+
+      const cldRes = await fetch(
+        `https://api.cloudinary.com/v1_1/${sig.cloudName}/auto/upload`,
+        { method: 'POST', body: cldForm }
+      );
+      const cldData = await cldRes.json().catch(() => ({}));
+      if (cldRes.ok && cldData.secure_url) {
+        return await request(`/people/${personId}/documents/record`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            category,
+            title,
+            fileUrl: cldData.secure_url,
+            cloudinaryPublicId: cldData.public_id,
+            cloudinaryResourceType: cldData.resource_type || 'image',
+            mimeType: stableFile.type || 'application/octet-stream',
+            originalName: stableFile.name || title,
+          }),
+        });
+      }
+    } catch {
+      // Fall back to same-origin upload below if direct Cloudinary fails on mobile
+    }
   }
 
-  const formData = new FormData();
-  formData.append('file', file);
-  formData.append('category', category);
-  if (title) formData.append('title', title);
-  return request(`/people/${personId}/documents`, {
-    method: 'POST',
-    body: formData,
-  });
+  if (stableFile && stableFile.size > 3.5 * 1024 * 1024) {
+    return uploadChunkedDocument(personId, { file: stableFile, category, title });
+  }
+
+  return uploadViaServer(personId, { file: stableFile, category, title });
 }
 
 export function deleteDocument(docId) {

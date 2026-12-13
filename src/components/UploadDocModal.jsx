@@ -132,7 +132,7 @@ export default function UploadDocModal({
             </span>
             <input
               type="file"
-              accept="image/*,.pdf"
+              accept="image/*,.pdf,application/pdf"
               multiple
               hidden
               onChange={(e) => {

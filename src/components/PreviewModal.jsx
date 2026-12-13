@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Download, Trash2, X } from 'lucide-react';
+import { Download, ExternalLink, Trash2, X } from 'lucide-react';
 import {
   assembleChunkedDocumentBlobUrl,
   downloadDocumentFile,
@@ -62,6 +62,18 @@ export default function PreviewModal({ doc, onClose, onDelete }) {
         <div className="modal-header">
           <h2 className="modal-title">{doc.title}</h2>
           <div className="doc-actions">
+            {isPdf && fileSrc && (
+              <a
+                href={fileSrc}
+                target="_blank"
+                rel="noreferrer"
+                className="icon-btn"
+                title="Open PDF"
+                aria-label="Open PDF"
+              >
+                <ExternalLink size={18} />
+              </a>
+            )}
             <button
               type="button"
               className="icon-btn"
