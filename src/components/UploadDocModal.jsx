@@ -124,7 +124,7 @@ export default function UploadDocModal({
               addFiles(e.dataTransfer.files);
             }}
           >
-            <Upload size={24} color="#51afe3" />
+            <Upload size={24} color="var(--brand-blue)" />
             <span>
               {items.length > 0
                 ? `${items.length} file${items.length > 1 ? 's' : ''} selected — add more`

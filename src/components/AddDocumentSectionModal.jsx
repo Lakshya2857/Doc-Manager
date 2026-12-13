@@ -81,7 +81,7 @@ export default function AddDocumentSectionModal({ onClose, onAdd }) {
               addFiles(e.dataTransfer.files);
             }}
           >
-            <Upload size={22} color="#51afe3" />
+            <Upload size={22} color="var(--brand-blue)" />
             <span>
               {files.length > 0
                 ? `${files.length} file${files.length > 1 ? 's' : ''} attached — add more`

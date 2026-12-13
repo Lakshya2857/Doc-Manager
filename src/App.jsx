@@ -623,7 +623,7 @@ export default function App() {
                                     className="doc-open-btn"
                                     onClick={() => setPreviewDoc(doc)}
                                   >
-                                    <FileText size={18} color="#51afe3" />
+                                    <FileText size={18} color="var(--brand-blue)" />
                                     <div style={{ minWidth: 0 }}>
                                       <div className="doc-title">{doc.title}</div>
                                       <div className="search-doc-meta">

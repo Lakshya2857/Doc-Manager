@@ -4,6 +4,12 @@
   --brand-blue-soft: rgba(81, 175, 227, 0.13);
   --brand-blue-border: rgba(81, 175, 227, 0.32);
   --brand-glow: rgba(81, 175, 227, 0.25);
+  --accent-aura-1: rgba(81, 175, 227, 0.22);
+  --accent-aura-2: rgba(81, 175, 227, 0.05);
+  --accent-ring: rgba(81, 175, 227, 0.22);
+  --accent-bar: linear-gradient(90deg, #3ea2da, #51afe3, #8bd3f8);
+  --accent-btn: linear-gradient(135deg, #58b6ea, #43a3d8);
+  --accent-btn-text: #06131d;
 
   --bg: #f3f7fb;
   --surface: #ffffff;
@@ -26,20 +32,32 @@
 }
 
 [data-theme='dark'] {
-  --bg: #0b1017;
-  --surface: #121923;
-  --surface-subtle: #0e141d;
-  --card: #151e2a;
-  --topbar-bg: rgba(11, 16, 23, 0.82);
-  --border: rgba(148, 163, 184, 0.12);
-  --border-strong: rgba(148, 163, 184, 0.22);
-  --inner-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.04);
-  --text: #e9eff6;
-  --text-muted: #8b9bb0;
-  --danger: #f87171;
-  --danger-soft: rgba(248, 113, 113, 0.14);
-  --shadow: 0 6px 24px rgba(0, 0, 0, 0.28);
-  --shadow-hover: 0 14px 32px rgba(81, 175, 227, 0.14);
+  --brand-blue: #7ec8be;
+  --brand-blue-hover: #6cbab0;
+  --brand-blue-soft: rgba(126, 200, 190, 0.14);
+  --brand-blue-border: rgba(126, 200, 190, 0.34);
+  --brand-glow: rgba(126, 200, 190, 0.22);
+  --accent-aura-1: rgba(126, 200, 190, 0.18);
+  --accent-aura-2: rgba(126, 200, 190, 0.04);
+  --accent-ring: rgba(126, 200, 190, 0.22);
+  --accent-bar: linear-gradient(90deg, #63afa5, #7ec8be, #a8dfd8);
+  --accent-btn: linear-gradient(135deg, #88cfc6, #6dbbb2);
+  --accent-btn-text: #0d1d1b;
+
+  --bg: #1b2028;
+  --surface: #232934;
+  --surface-subtle: #1f252f;
+  --card: #282f3b;
+  --topbar-bg: rgba(27, 32, 40, 0.85);
+  --border: rgba(226, 232, 240, 0.11);
+  --border-strong: rgba(226, 232, 240, 0.2);
+  --inner-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --text: #edf1f7;
+  --text-muted: #9aa7ba;
+  --danger: #ec9191;
+  --danger-soft: rgba(236, 145, 145, 0.15);
+  --shadow: 0 8px 26px rgba(8, 12, 18, 0.24);
+  --shadow-hover: 0 14px 32px rgba(126, 200, 190, 0.14);
 }
 
 * {
@@ -159,8 +177,8 @@ input {
   border-radius: 50%;
   background: radial-gradient(
     circle,
-    rgba(81, 175, 227, 0.22) 0%,
-    rgba(81, 175, 227, 0.05) 48%,
+    var(--accent-aura-1) 0%,
+    var(--accent-aura-2) 48%,
     transparent 72%
   );
   filter: blur(24px);
@@ -193,7 +211,7 @@ input {
   border-radius: 50%;
   border: 1.5px solid transparent;
   border-top-color: var(--brand-blue);
-  border-right-color: rgba(81, 175, 227, 0.32);
+  border-right-color: var(--brand-blue-border);
 }
 
 .loading-orbit.orbit-1 {
@@ -205,8 +223,8 @@ input {
 .loading-orbit.orbit-2 {
   width: 332px;
   height: 332px;
-  border-top-color: rgba(81, 175, 227, 0.5);
-  border-left-color: rgba(81, 175, 227, 0.2);
+  border-top-color: var(--brand-blue-border);
+  border-left-color: var(--accent-ring);
   border-right-color: transparent;
   animation: orbitSpinReverse 3.6s linear infinite;
 }
@@ -226,7 +244,7 @@ input {
 .loading-ring {
   position: absolute;
   border-radius: 50%;
-  border: 1px solid rgba(81, 175, 227, 0.2);
+  border: 1px solid var(--accent-ring);
   animation: ringPulse 2.4s var(--ease-spring) infinite;
 }
 
@@ -345,7 +363,7 @@ input {
 
 .loading-bar-fill {
   height: 100%;
-  background: linear-gradient(90deg, #3ea2da, #51afe3, #8bd3f8);
+  background: var(--accent-bar);
   border-radius: 999px;
   box-shadow: 0 0 12px var(--brand-glow);
   transition: width 0.04s linear;
@@ -551,13 +569,13 @@ input {
   gap: 8px;
   padding: 13px 22px;
   border-radius: 14px;
-  background: linear-gradient(135deg, #58b6ea, #43a3d8);
-  color: #06131d;
+  background: var(--accent-btn);
+  color: var(--accent-btn-text);
   font-family: var(--font-display);
   font-weight: 700;
   font-size: 0.96rem;
   letter-spacing: -0.01em;
-  box-shadow: 0 6px 18px rgba(81, 175, 227, 0.24),
+  box-shadow: 0 6px 18px var(--brand-glow),
     inset 0 1px 0 rgba(255, 255, 255, 0.35);
   transition: transform 0.2s var(--ease-spring), box-shadow 0.2s ease,
     filter 0.2s ease;
@@ -566,7 +584,7 @@ input {
 
 .btn-primary:hover {
   transform: translateY(-1.5px);
-  box-shadow: 0 10px 24px rgba(81, 175, 227, 0.32),
+  box-shadow: 0 10px 24px var(--brand-glow),
     inset 0 1px 0 rgba(255, 255, 255, 0.45);
   filter: brightness(1.03);
 }
@@ -679,7 +697,7 @@ input {
 
 .person-card:hover .person-avatar {
   background: var(--brand-blue);
-  color: #06131d;
+  color: var(--accent-btn-text);
   transform: scale(1.05);
 }
 
@@ -878,7 +896,7 @@ input {
 
 .col-add-btn:hover {
   background: var(--brand-blue);
-  color: #06131d;
+  color: var(--accent-btn-text);
   transform: translateY(-1px);
 }
 
