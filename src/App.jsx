@@ -273,9 +273,13 @@ export default function App() {
     sessionStorage.setItem(SESSION_SLOT_KEY, slot);
   };
 
-  const handleAddPerson = async (name) => {
-    const created = await addPerson(name, activeSlot);
+  const handleAddPerson = async (name, targetRole) => {
+    const role = targetRole === 'staff' ? 'staff' : targetRole === 'doctor' ? 'doctor' : activeSlot;
+    const created = await addPerson(name, role);
     setPeople((prev) => [created, ...prev]);
+    if (role !== activeSlot) {
+      switchSlot(role);
+    }
   };
 
   const handleDeletePerson = async (person) => {
@@ -439,6 +443,23 @@ export default function App() {
     () => people.filter((p) => getPersonRole(p) === 'staff').length,
     [people]
   );
+
+  const activeSlotPersonIds = useMemo(() => {
+    const ids = new Set();
+    for (const p of people) {
+      if (getPersonRole(p) === activeSlot) {
+        ids.add(String(p._id));
+      }
+    }
+    return ids;
+  }, [people, activeSlot]);
+
+  const scopedHomeDocResults = useMemo(() => {
+    return homeDocResults.filter((doc) => {
+      const pid = doc.personId?._id || doc.personId;
+      return activeSlotPersonIds.has(String(pid));
+    });
+  }, [homeDocResults, activeSlotPersonIds]);
 
   const filteredPeople = useMemo(() => {
     const q = homeSearch.trim().toLowerCase();
@@ -692,15 +713,17 @@ export default function App() {
 
                   {homeSearch.trim() && (
                     <>
-                      {filteredPeople.length === 0 && homeDocResults.length === 0 && (
-                        <div className="empty-state">No matching person or document.</div>
+                      {filteredPeople.length === 0 && scopedHomeDocResults.length === 0 && (
+                        <div className="empty-state">
+                          No matching {activeSlot} or document.
+                        </div>
                       )}
 
-                      {homeDocResults.length > 0 && (
+                      {scopedHomeDocResults.length > 0 && (
                         <>
                           <div className="search-section-label">Documents</div>
                           <div className="people-list-panel">
-                            {homeDocResults.map((doc) => {
+                            {scopedHomeDocResults.map((doc) => {
                               const pdf = isPdfDoc(doc);
                               return (
                                 <div key={doc._id} className="person-row">
