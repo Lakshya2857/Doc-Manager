@@ -140,7 +140,7 @@ router.get('/people', async (req, res, next) => {
     if (q) {
       filter.name = { $regex: escapeRegex(q), $options: 'i' };
     }
-    const people = await Person.find(filter).sort({ createdAt: -1 }).lean();
+    const people = await Person.find(filter).sort({ createdAt: 1, _id: 1 }).lean();
     res.json(people);
   } catch (err) {
     next(err);

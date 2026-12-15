@@ -276,7 +276,7 @@ export default function App() {
   const handleAddPerson = async (name, targetRole) => {
     const role = targetRole === 'staff' ? 'staff' : targetRole === 'doctor' ? 'doctor' : activeSlot;
     const created = await addPerson(name, role);
-    setPeople((prev) => [created, ...prev]);
+    setPeople((prev) => [...prev, created]);
     if (role !== activeSlot) {
       switchSlot(role);
     }
@@ -460,6 +460,18 @@ export default function App() {
       return activeSlotPersonIds.has(String(pid));
     });
   }, [homeDocResults, activeSlotPersonIds]);
+
+  const slotNumbers = useMemo(() => {
+    const map = new Map();
+    let num = 1;
+    for (const p of people) {
+      if (getPersonRole(p) === activeSlot) {
+        map.set(p._id, num);
+        num += 1;
+      }
+    }
+    return map;
+  }, [people, activeSlot]);
 
   const filteredPeople = useMemo(() => {
     const q = homeSearch.trim().toLowerCase();
@@ -650,7 +662,7 @@ export default function App() {
                             disabled={busy}
                           >
                             <span className="person-row-avatar">
-                              {person.name.charAt(0).toUpperCase()}
+                              {slotNumbers.get(person._id) ?? idx + 1}
                             </span>
                             <span className="person-name">{person.name}</span>
                           </button>
