@@ -14,6 +14,12 @@ const personSchema = new mongoose.Schema(
       trim: true,
       maxlength: 100,
     },
+    role: {
+      type: String,
+      enum: ['doctor', 'staff'],
+      default: 'doctor',
+      index: true,
+    },
     sections: {
       type: [String],
       default: ['Aadhar Card'],

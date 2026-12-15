@@ -85,11 +85,11 @@ export function getPeople(q = '') {
   return request(`/people${query}`);
 }
 
-export function addPerson(name) {
+export function addPerson(name, role = 'doctor') {
   return request('/people', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name }),
+    body: JSON.stringify({ name, role }),
   });
 }
 

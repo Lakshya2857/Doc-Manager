@@ -154,9 +154,11 @@ router.post('/people', async (req, res, next) => {
     if (!name) {
       return res.status(400).json({ error: 'Name is required' });
     }
+    const role = req.body.role === 'staff' ? 'staff' : 'doctor';
     const person = await Person.create({
       userId: req.user.uid,
       name,
+      role,
     });
     res.status(201).json(person);
   } catch (err) {

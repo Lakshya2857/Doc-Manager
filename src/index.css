@@ -1325,6 +1325,63 @@ input {
   margin: 0 auto;
 }
 
+.slot-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 5px;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow), var(--inner-highlight);
+  margin-bottom: 16px;
+}
+
+.slot-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 0.95rem;
+  color: var(--text-muted);
+  transition: background-color 0.2s ease, color 0.2s ease,
+    box-shadow 0.2s var(--ease-spring), transform 0.16s var(--ease-spring);
+}
+
+.slot-tab:hover {
+  color: var(--text);
+}
+
+.slot-tab:active {
+  transform: scale(0.985);
+}
+
+.slot-tab.active {
+  background: var(--brand-blue-soft);
+  color: var(--brand-blue);
+  box-shadow: inset 0 0 0 1px var(--brand-blue-border);
+}
+
+.slot-count {
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+}
+
+.slot-tab.active .slot-count {
+  background: var(--brand-blue);
+  color: var(--accent-btn-text);
+  border-color: transparent;
+}
+
 .people-list-panel {
   border-radius: 20px;
   border: 1px solid var(--border);

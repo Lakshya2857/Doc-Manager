@@ -12,10 +12,12 @@ import {
   Pencil,
   Plus,
   Search,
+  Stethoscope,
   Sun,
   Trash2,
   Upload,
   UserPlus,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -48,6 +50,11 @@ const SAVED_EMAIL_KEY = 'doc_saved_email';
 const SESSION_USER_KEY = 'doc_session_user';
 const SESSION_INTRO_KEY = 'doc_intro_seen';
 const SESSION_PERSON_KEY = 'doc_active_person_id';
+const SESSION_SLOT_KEY = 'doc_active_slot';
+
+function getPersonRole(person) {
+  return person?.role === 'staff' ? 'staff' : 'doctor';
+}
 
 function normalizeCategory(cat) {
   if (!cat || cat.toLowerCase() === 'aadhar') return 'Aadhar Card';
@@ -107,6 +114,9 @@ export default function App() {
   const [user, setUser] = useState(readInitialUser);
 
   const [people, setPeople] = useState([]);
+  const [activeSlot, setActiveSlot] = useState(
+    () => (sessionStorage.getItem(SESSION_SLOT_KEY) === 'staff' ? 'staff' : 'doctor')
+  );
   const [homeSearch, setHomeSearch] = useState('');
   const [homeDocResults, setHomeDocResults] = useState([]);
   const [showAddPerson, setShowAddPerson] = useState(false);
@@ -258,8 +268,13 @@ export default function App() {
     setLoadingDone(false);
   };
 
+  const switchSlot = (slot) => {
+    setActiveSlot(slot);
+    sessionStorage.setItem(SESSION_SLOT_KEY, slot);
+  };
+
   const handleAddPerson = async (name) => {
-    const created = await addPerson(name);
+    const created = await addPerson(name, activeSlot);
     setPeople((prev) => [created, ...prev]);
   };
 
@@ -415,11 +430,24 @@ export default function App() {
     }));
   };
 
+  const doctorCount = useMemo(
+    () => people.filter((p) => getPersonRole(p) === 'doctor').length,
+    [people]
+  );
+
+  const staffCount = useMemo(
+    () => people.filter((p) => getPersonRole(p) === 'staff').length,
+    [people]
+  );
+
   const filteredPeople = useMemo(() => {
     const q = homeSearch.trim().toLowerCase();
-    if (!q) return people;
-    return people.filter((p) => p.name.toLowerCase().includes(q));
-  }, [people, homeSearch]);
+    return people.filter((p) => {
+      if (getPersonRole(p) !== activeSlot) return false;
+      if (!q) return true;
+      return p.name.toLowerCase().includes(q);
+    });
+  }, [people, activeSlot, homeSearch]);
 
   const filteredDocs = useMemo(() => {
     const q = docSearch.trim().toLowerCase();
@@ -525,13 +553,42 @@ export default function App() {
 
               {!selectedPerson ? (
                 <div key="home" className="view-stage home-stage">
+                  <div className="slot-tabs" role="tablist" aria-label="Member categories">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={activeSlot === 'doctor'}
+                      className={`slot-tab ${activeSlot === 'doctor' ? 'active' : ''}`}
+                      onClick={() => switchSlot('doctor')}
+                    >
+                      <Stethoscope size={16} />
+                      <span>Doctor</span>
+                      <span className="slot-count">{doctorCount}</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={activeSlot === 'staff'}
+                      className={`slot-tab ${activeSlot === 'staff' ? 'active' : ''}`}
+                      onClick={() => switchSlot('staff')}
+                    >
+                      <Users size={16} />
+                      <span>Staff</span>
+                      <span className="slot-count">{staffCount}</span>
+                    </button>
+                  </div>
+
                   <div className="controls-row">
                     <div className="search-box">
                       <Search size={17} className="search-icon" />
                       <input
                         type="text"
                         className="search-input"
-                        placeholder="Search person or document..."
+                        placeholder={
+                          activeSlot === 'staff'
+                            ? 'Search staff or document...'
+                            : 'Search doctor or document...'
+                        }
                         value={homeSearch}
                         onChange={(e) => setHomeSearch(e.target.value)}
                       />
@@ -553,7 +610,7 @@ export default function App() {
                       onClick={() => setShowAddPerson(true)}
                     >
                       <Plus size={18} />
-                      <span>Add Person</span>
+                      <span>Add Member</span>
                     </button>
                   </div>
 
@@ -620,9 +677,14 @@ export default function App() {
                         <span className="empty-state-icon">
                           <UserPlus size={20} />
                         </span>
-                        <span className="empty-state-title">Add your first person</span>
+                        <span className="empty-state-title">
+                          {activeSlot === 'staff'
+                            ? 'Add your first staff member'
+                            : 'Add your first doctor'}
+                        </span>
                         <span className="empty-state-sub">
-                          Tap here to create a personal document folder
+                          Tap here to create a folder in{' '}
+                          {activeSlot === 'staff' ? 'Staff' : 'Doctor'}
                         </span>
                       </button>
                     )
@@ -906,6 +968,7 @@ export default function App() {
 
       {showAddPerson && (
         <AddPersonModal
+          role={activeSlot}
           onClose={() => setShowAddPerson(false)}
           onAdd={handleAddPerson}
         />

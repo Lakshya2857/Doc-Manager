@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { UserPlus, X } from 'lucide-react';
 
-export default function AddPersonModal({ onClose, onAdd }) {
+export default function AddPersonModal({ role = 'doctor', onClose, onAdd }) {
   const [name, setName] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+
+  const slotLabel = role === 'staff' ? 'Staff' : 'Doctor';
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -19,7 +21,7 @@ export default function AddPersonModal({ onClose, onAdd }) {
       await onAdd(trimmed);
       onClose();
     } catch (err) {
-      setError(err.message || 'Could not add person');
+      setError(err.message || 'Could not add member');
       setSubmitting(false);
     }
   };
@@ -36,8 +38,8 @@ export default function AddPersonModal({ onClose, onAdd }) {
               id="person-name-input"
               type="text"
               className="spotlight-input"
-              placeholder="Enter person's name..."
-              aria-label="Person name"
+              placeholder={`Add ${slotLabel.toLowerCase()} name...`}
+              aria-label={`${slotLabel} name`}
               value={name}
               onChange={(e) => setName(e.target.value)}
               autoFocus
